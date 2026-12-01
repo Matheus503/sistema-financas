@@ -26,6 +26,7 @@ import DashboardHeader from "./components/DashboardHeader";
 import DashboardFinanceArea from "./components/DashboardFinanceArea";
 import DashboardAccountDialogs from "./components/DashboardAccountDialogs";
 import DashboardPixDialogs from "./components/DashboardPixDialogs";
+import type { PixCsvEntry } from "./components/DashboardPixDialogs";
 import DashboardProfileDialogs from "./components/DashboardProfileDialogs";
 import DashboardOverview, { type DashboardArea } from "./components/DashboardOverview";
 import InvestorSettingsPanel from "./components/InvestorSettingsPanel";
@@ -80,6 +81,10 @@ export default function DashboardPage() {
   const [goalMonthlyPlan, setGoalMonthlyPlan] = useState({ scope: "", amountCents: 0 });
 
   const [showForm, setShowForm] = useState(false);
+  const [launchInitialValues, setLaunchInitialValues] = useState<{
+    accountId?: string; value?: number; date?: string; note?: string;
+  } | null>(null);
+  const [launchTarget, setLaunchTarget] = useState<{ monthId: string; accounts: FinanceAccount[] } | null>(null);
   const [createModal, setCreateModal] = useState<{
     open: boolean;
     type: string | null;
@@ -100,6 +105,8 @@ export default function DashboardPage() {
   const [expectedAccount, setExpectedAccount] = useState<FinanceAccount | null>(null);
   const [expectedValue, setExpectedValue] = useState("");
   const [pixAccount, setPixAccount] = useState<FinanceAccount | null>(null);
+  const [isPixCsvModalOpen, setIsPixCsvModalOpen] = useState(false);
+  const [pendingPixEntries, setPendingPixEntries] = useState<PixCsvEntry[]>([]);
   const [pixEditingId, setPixEditingId] = useState<string | null>(null);
   const [pixEditValue, setPixEditValue] = useState("");
   const [pixLauncherFilter, setPixLauncherFilter] =
@@ -574,6 +581,7 @@ export default function DashboardPage() {
 
   const closePixHistory = () => {
     setPixAccount(null);
+    setIsPixCsvModalOpen(false);
     cancelPixEdit();
     setPixDeletingTransaction(null);
   };
@@ -643,6 +651,74 @@ export default function DashboardPage() {
     );
     setPixDeletingTransaction(null);
     toast.success("PIX excluido com sucesso.");
+  };
+
+  const createPixTransactionFromCsv = async (entry: PixCsvEntry) => {
+    if (!monthId || !pixAccount || !user) {
+      toast.error("Não foi possível identificar o mês ou a conta PIX atual.");
+      return;
+    }
+    if (!Number.isFinite(entry.amount) || entry.amount <= 0) {
+      toast.error("O arquivo contém um valor PIX inválido.");
+      return;
+    }
+    const [year, month] = entry.date.split("-").map(Number);
+    const targetMonth = months.find((item) => item.id === monthId);
+    if (!targetMonth) { toast.error("Mês atual não encontrado."); return; }
+    const targetMonthId = year === targetMonth.year && month === targetMonth.month
+      ? monthId
+      : months.find((item) => item.year === year && item.month === month)?.id;
+    if (!targetMonthId) {
+      toast.error(`Não há um mês ${String(month).padStart(2, "0")}/${year} criado no sistema para esta transação.`);
+      return;
+    }
+    const { loadLaunchMonthAccounts } = await import("../../transaction-entry/application/launchCommands");
+    const targetMonthAccounts = targetMonthId === monthId
+      ? accounts
+      : await loadLaunchMonthAccounts(targetMonthId);
+    const targetPixAccount = targetMonthAccounts.find((item) => item.name.trim().toLocaleLowerCase("pt-BR") === "pix");
+    if (!targetPixAccount) {
+      toast.error(`Não encontrei a conta PIX de ${String(month).padStart(2, "0")}/${year}.`);
+      return;
+    }
+    setLaunchTarget({ monthId: targetMonthId, accounts: targetMonthAccounts });
+    setLaunchInitialValues({ accountId: targetPixAccount.id, value: entry.amount, date: entry.date, note: entry.note });
+    setShowForm(true);
+  };
+
+  const findExistingPixFromCsv = async (entries: PixCsvEntry[]) => {
+    if (!groupId) return [];
+    const { getDashboardMonths } = await import("../application/getDashboardMonths");
+    const { loadDashboardMonth } = await import("../application/dashboardFinance");
+    const availableMonths = await getDashboardMonths(user?.uid || "", groupId);
+    const monthByPeriod = new Map(availableMonths.map((item) => [`${item.year}-${item.month}`, item]));
+    const periods = [...new Set(entries.map((entry) => {
+      const [year, month] = entry.date.split("-").map(Number);
+      return `${year}-${month}`;
+    }))];
+    const loaded = await Promise.all(periods.map(async (period) => {
+      const month = monthByPeriod.get(period);
+      if (!month) return null;
+      const data = await loadDashboardMonth(month.id);
+      const pixAccountIds = new Set(data.accounts
+        .filter((item) => item.name.trim().toLocaleLowerCase("pt-BR") === "pix")
+        .map((item) => item.id));
+      return { pixAccountIds, transactions: data.transactions };
+    }));
+    const transactionsByPeriod = new Map<string, FinanceTransaction[]>();
+    loaded.forEach((result, index) => {
+      if (!result) return;
+      transactionsByPeriod.set(periods[index], result.transactions.filter((transaction) => result.pixAccountIds.has(transaction.accountId || "")));
+    });
+    return entries.filter((entry) => {
+      const periodParts = entry.date.split("-");
+      const transactionsForMonth = transactionsByPeriod.get(`${Number(periodParts[0])}-${Number(periodParts[1])}`) || [];
+      return transactionsForMonth.some((transaction) =>
+        transaction.date === entry.date
+        &&
+        Math.round(Number(transaction.value || 0) * 100) === Math.round(entry.amount * 100),
+      );
+    });
   };
 
   useModalKeyboardActions({
@@ -952,6 +1028,8 @@ export default function DashboardPage() {
       {/* MODAL LANÇAMENTO */}
       <DashboardPixDialogs
         account={pixAccount}
+        isCsvModalOpen={isPixCsvModalOpen}
+        pendingPixEntries={pendingPixEntries}
         transactions={transactions}
         editingTransaction={pixEditingTransaction}
         deletingTransaction={pixDeletingTransaction}
@@ -961,6 +1039,30 @@ export default function DashboardPage() {
         formatMoney={formatMoney}
         onFilterChange={(value) => setPixLauncherFilter(value)}
         onCloseHistory={closePixHistory}
+        onCloseCsvModal={() => setIsPixCsvModalOpen(false)}
+        onOpenCsvModal={() => setIsPixCsvModalOpen(true)}
+        onPendingPixEntriesChange={setPendingPixEntries}
+        onLoadSavedCsvImport={async () => {
+          if (!monthId || !pixAccount) return null;
+          const { loadSavedDashboardPixCsvImport } = await import("../application/dashboardPix");
+          const saved = await loadSavedDashboardPixCsvImport(monthId, pixAccount.id);
+          if (!saved) return null;
+          return {
+            fileName: String(saved.fileName || ""),
+            entries: Array.isArray(saved.entries) ? saved.entries as PixCsvEntry[] : [],
+            ignoredEntryIds: Array.isArray(saved.ignoredEntryIds) ? saved.ignoredEntryIds : [],
+          };
+        }}
+        onSaveCsvImport={async (fileName, entries) => {
+          if (!monthId || !pixAccount) throw new Error("Conta PIX ou mês não encontrados.");
+          const { saveDashboardPixCsvImport } = await import("../application/dashboardPix");
+          await saveDashboardPixCsvImport(monthId, pixAccount.id, fileName, entries);
+        }}
+        onSaveIgnoredCsvEntryIds={async (ids) => {
+          if (!monthId || !pixAccount) throw new Error("Conta PIX ou mês não encontrados.");
+          const { saveIgnoredDashboardPixCsvEntryIds } = await import("../application/dashboardPix");
+          await saveIgnoredDashboardPixCsvEntryIds(monthId, pixAccount.id, ids);
+        }}
         onStartEdit={startPixEdit}
         onAskDelete={setPixDeletingTransaction}
         onEditValueChange={(value) => setPixEditValue(formatCurrencyTyping(value))}
@@ -968,14 +1070,33 @@ export default function DashboardPage() {
         onCancelEdit={cancelPixEdit}
         onConfirmDelete={confirmDeletePixTransaction}
         onCancelDelete={() => setPixDeletingTransaction(null)}
+        onCreateFromCsv={createPixTransactionFromCsv}
+        onFindExistingPix={findExistingPixFromCsv}
       />
       <LaunchModal
+        key={launchInitialValues ? `pix-csv-${launchInitialValues.accountId}-${launchInitialValues.date}-${launchInitialValues.value}` : "standard-launch"}
         open={showForm}
-        onClose={() => setShowForm(false)}
-        monthId={monthId}
-        accounts={accounts}
+        onClose={() => { setShowForm(false); setLaunchInitialValues(null); setLaunchTarget(null); }}
+        monthId={launchTarget?.monthId || monthId}
+        accounts={launchTarget?.accounts || accounts}
         setAccounts={setAccounts}
         setTransactions={setTransactions}
+        initialValues={launchInitialValues}
+        onSaved={async () => {
+          setShowForm(false);
+          setLaunchInitialValues(null);
+          if (launchInitialValues) {
+            setPendingPixEntries((current) => current.filter((entry) => !(entry.date === launchInitialValues.date && entry.amount === launchInitialValues.value && entry.note === launchInitialValues.note)));
+          }
+          if (launchTarget?.monthId === monthId) {
+            const data = await import("../application/dashboardFinance").then(({ loadDashboardMonth }) => loadDashboardMonth(launchTarget.monthId));
+            setAccounts(data.accounts);
+            setTransactions(data.transactions);
+            const refreshedPix = data.accounts.find((entry) => entry.name.trim().toLocaleLowerCase("pt-BR") === "pix");
+            if (refreshedPix) setPixAccount((current) => current ? refreshedPix : current);
+          }
+          setLaunchTarget(null);
+        }}
         onMonthsChanged={async () => {
           if (!groupId) return;
           const refreshed = await reloadDashboardMonths(groupId);

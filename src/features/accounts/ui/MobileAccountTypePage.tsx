@@ -117,6 +117,7 @@ export default function MobileAccountTypePage({
   const [pixEditValue, setPixEditValue] = useState("");
   const [pixLauncherFilter, setPixLauncherFilter] =
     useState<LauncherFilter>(ALL_LAUNCHERS);
+  const [pixCategoryFilter, setPixCategoryFilter] = useState("all");
   const [pixDeletingTransaction, setPixDeletingTransaction] =
     useState<FinanceTransaction | null>(null);
 
@@ -414,6 +415,10 @@ export default function MobileAccountTypePage({
       .trim();
   const getMemberLabel = (member: GroupMemberListItem) =>
     member.name || member.email.split("@")[0] || "Sem nome";
+  const pixCategories = [...new Set(pixTransactions
+    .map((transaction) => String(transaction.category || "").trim())
+    .filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right, "pt-BR"));
   const transactionMatchesMember = (
     transaction: FinanceTransaction,
     member: GroupMemberListItem
@@ -441,6 +446,7 @@ export default function MobileAccountTypePage({
     );
   };
   const pixFilteredTransactions = pixTransactions.filter((transaction) => {
+    if (pixCategoryFilter !== "all" && String(transaction.category || "").trim() !== pixCategoryFilter) return false;
     if (pixLauncherFilter === ALL_LAUNCHERS) return true;
 
     const selectedMember = members.find(
@@ -457,6 +463,10 @@ export default function MobileAccountTypePage({
 
     return raw.includes(normalizeText(pixLauncherFilter));
   });
+  const pixFilteredTotal = pixFilteredTransactions.reduce(
+    (totalCents, transaction) => totalCents + Math.round(Number(transaction.value || 0) * 100),
+    0,
+  ) / 100;
   const pixEditingTransaction = pixTransactions.find(
     (transaction) => transaction.id === pixEditingId
   );
@@ -1040,81 +1050,77 @@ export default function MobileAccountTypePage({
 
       {pixAccount && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 px-4">
-          <div className="bg-zinc-900 p-4 rounded-2xl w-full max-w-sm border border-zinc-800">
-            <div className="flex items-start justify-between gap-4 mb-3">
-              <div>
-                <h2 className="text-sm text-zinc-400">Historico PIX</h2>
-                <p className="text-xs text-zinc-500 mt-1">
-                  Total: {formatMoney(Number(pixAccount.value || 0))}
-                </p>
+          <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-zinc-100">Histórico PIX</h2>
+                <p className="mt-0.5 text-xs text-zinc-500">Lançamentos do mês</p>
               </div>
+              <button
+                onClick={closePixHistory}
+                className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
+                type="button"
+              >
+                Fechar
+              </button>
+            </div>
 
-              <div className="flex items-center gap-2">
+            <div className="mb-3 grid grid-cols-2 gap-2 border-b border-zinc-800 pb-3">
+              <div className="min-w-0">
+                <span className="mb-1 block text-[11px] font-medium text-zinc-400">Quem lançou</span>
                 <SearchSelect aria-label="Quem lançou" searchPlaceholder="Buscar quem lançou"
                   value={pixLauncherFilter}
-                  onChange={(event) =>
-                    setPixLauncherFilter(event.target.value as LauncherFilter)
-                  }
-                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200 outline-none"
+                  onChange={(event) => setPixLauncherFilter(event.target.value as LauncherFilter)}
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-2 text-xs text-zinc-200 outline-none hover:bg-zinc-700"
                 >
                   <option value={ALL_LAUNCHERS}>Todos</option>
-                  {members.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {getMemberLabel(member)}
-                    </option>
-                  ))}
+                  {members.map((member) => <option key={member.id} value={member.id}>{getMemberLabel(member)}</option>)}
                 </SearchSelect>
-
-                <button
-                  onClick={closePixHistory}
-                  className="bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
-                  type="button"
+              </div>
+              <div className="min-w-0">
+                <span className="mb-1 block text-[11px] font-medium text-zinc-400">Categoria</span>
+                <SearchSelect aria-label="Categoria" searchPlaceholder="Buscar categoria"
+                  value={pixCategoryFilter}
+                  onChange={(event) => setPixCategoryFilter(event.target.value)}
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-2 text-xs text-zinc-200 outline-none hover:bg-zinc-700"
                 >
-                  Fechar
-                </button>
+                  <option value="all">Todas</option>
+                  {pixCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                </SearchSelect>
+              </div>
+            </div>
+
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-zinc-400">{pixFilteredTransactions.length} {pixFilteredTransactions.length === 1 ? "lançamento" : "lançamentos"}</span>
+              <div className="flex items-center gap-2 rounded-lg border border-purple-400/20 bg-purple-500/10 px-2.5 py-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-purple-200/70">Total</span>
+                <span className="text-xs font-semibold tabular-nums text-purple-100">{formatMoney(pixFilteredTotal)}</span>
               </div>
             </div>
 
             {pixFilteredTransactions.length === 0 ? (
-              <div className="bg-zinc-800/70 rounded-xl p-4 text-zinc-400 text-sm">
-                Nenhum lancamento PIX encontrado neste mes.
+              <div className="grid min-h-32 place-items-center rounded-xl border border-dashed border-zinc-800 bg-zinc-800/40 p-4 text-center text-sm text-zinc-400">
+                {pixTransactions.length > 0 ? "Nenhum lançamento corresponde aos filtros." : "Nenhum lançamento PIX encontrado neste mês."}
               </div>
             ) : (
-              <div className="max-h-[60vh] overflow-y-auto pr-1 flex flex-col gap-2">
+              <div className="category-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
                 {pixFilteredTransactions.map((transaction) => (
-                  <div
-                    key={transaction.id}
-                    className="border-b border-zinc-800 pb-2"
-                  >
-                    <div className="flex justify-between text-sm font-medium">
-                      <span>
-                        {transaction.category || "Sem categoria"} -{" "}
-                        {formatTransactionDate(transaction.date)}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center gap-3 text-xs mt-1">
-                      <span className="min-w-0 text-zinc-500 break-words">
-                        {getTransactionLauncher(transaction)}
-                        {transaction.note ? ` - ${transaction.note}` : ""}
-                      </span>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          onClick={() => startPixEdit(transaction)}
-                          className="font-semibold text-sm text-red-400"
-                          type="button"
-                        >
+                  <div key={transaction.id} className="rounded-xl border border-zinc-800 bg-zinc-800/50 p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-xs font-semibold text-zinc-300">{formatTransactionDate(transaction.date)}</span>
+                          {transaction.category && <span className="max-w-full truncate rounded-full border border-purple-400/15 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-200">{transaction.category}</span>}
+                        </div>
+                        <p className="mt-1 break-words text-sm font-medium text-zinc-100">{transaction.note || "Sem descrição"}</p>
+                        <p className="mt-1 truncate text-xs text-zinc-500">{getTransactionLauncher(transaction)}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button onClick={() => startPixEdit(transaction)} className="rounded-lg px-1.5 py-2 text-right text-sm font-semibold tabular-nums text-zinc-100 transition hover:text-purple-200" type="button" aria-label={`Editar valor ${formatMoney(Number(transaction.value || 0))}`}>
                           {formatMoney(Number(transaction.value || 0))}
                         </button>
-
-                        <button
-                          onClick={() => setPixDeletingTransaction(transaction)}
-                          className="p-1 text-zinc-500 hover:text-red-300 transition"
-                          type="button"
-                          aria-label="Excluir PIX"
-                        >
-                          <Trash2 size={16} />
+                        <button onClick={() => setPixDeletingTransaction(transaction)} className="grid h-8 w-8 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300" type="button" aria-label="Excluir PIX">
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </div>

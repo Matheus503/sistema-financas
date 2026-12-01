@@ -29,3 +29,15 @@ export async function removeDashboardPixTransaction(change: PixTransactionRemova
   await dashboardPixRepository.updateAccountValue(change.monthId, change.accountId, nextAccountValue);
   return nextAccountValue;
 }
+
+export const loadIgnoredDashboardPixCsvEntryIds = (...args: Parameters<typeof dashboardPixRepository.getIgnoredCsvEntryIds>) =>
+  dashboardPixRepository.getIgnoredCsvEntryIds(...args);
+
+export const saveIgnoredDashboardPixCsvEntryIds = (...args: Parameters<typeof dashboardPixRepository.updateIgnoredCsvEntryIds>) =>
+  dashboardPixRepository.updateIgnoredCsvEntryIds(...args);
+
+export const loadSavedDashboardPixCsvImport = (...args: Parameters<typeof dashboardPixRepository.getSavedCsvImport>) =>
+  dashboardPixRepository.getSavedCsvImport(...args);
+
+export const saveDashboardPixCsvImport = (...args: Parameters<typeof dashboardPixRepository.saveCsvImport>) =>
+  dashboardPixRepository.saveCsvImport(...args);
