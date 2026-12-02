@@ -6,10 +6,14 @@ import { toast } from "sonner";
 import SearchSelect from "../../../../components/SearchSelect";
 import type { FinanceAccount } from "../../../../domain/finance/account";
 import type { GroupMemberListItem } from "../../../../domain/finance/groupMember";
+import { getInvoiceMonth } from "../../../../domain/finance/installment";
 import type { FinanceTransaction } from "../../../../domain/finance/transaction";
+
+export type PixCsvInvoiceCycle = { year: number; month: number; closingDay: number };
 
 type Props = {
   account: FinanceAccount | null;
+  csvInvoiceCycle: PixCsvInvoiceCycle | null;
   isCsvModalOpen: boolean;
   pendingPixEntries: PixCsvEntry[];
   transactions: FinanceTransaction[];
@@ -29,7 +33,7 @@ type Props = {
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
   onCreateFromCsv: (entry: PixCsvEntry) => void;
-  onFindExistingPix: (entries: PixCsvEntry[]) => Promise<PixCsvEntry[]>;
+  onFindExistingPix: (entries: PixCsvEntry[], closingDay: number) => Promise<PixCsvEntry[]>;
   onCloseCsvModal: () => void;
   onOpenCsvModal: () => void;
   onPendingPixEntriesChange: (entries: PixCsvEntry[]) => void;
@@ -39,6 +43,11 @@ type Props = {
 };
 
 export type PixCsvEntry = { id: string; date: string; description: string; amount: number; note: string };
+
+const belongsToInvoiceCycle = (entry: PixCsvEntry, cycle: PixCsvInvoiceCycle) => {
+  const invoiceMonth = getInvoiceMonth(entry.date, cycle.closingDay);
+  return invoiceMonth.year === cycle.year && invoiceMonth.month === cycle.month;
+};
 
 function makeSavedEntriesUnique(entries: PixCsvEntry[]) {
   const seen = new Map<string, number>();
@@ -92,6 +101,7 @@ function getTransactionLauncher(transaction: FinanceTransaction) {
 
 export default function DashboardPixDialogs({
   account,
+  csvInvoiceCycle,
   isCsvModalOpen,
   pendingPixEntries,
   transactions,
@@ -137,27 +147,46 @@ export default function DashboardPixDialogs({
 
   useEffect(() => {
     if (!isCsvModalOpen || !account) return;
+    if (!csvInvoiceCycle) {
+      setCsvFileName("");
+      setIgnoredCsvEntries([]);
+      setIgnoredEntryIds([]);
+      pendingPixEntriesChangeRef.current([]);
+      return;
+    }
     let active = true;
     void loadSavedCsvImportRef.current().then((saved) => {
-      if (!active || !saved) return;
+      if (!active) return;
+      if (!saved) {
+        setCsvFileName("");
+        setIgnoredCsvEntries([]);
+        setIgnoredEntryIds([]);
+        pendingPixEntriesChangeRef.current([]);
+        return;
+      }
       setCsvFileName(saved.fileName);
       setIgnoredEntryIds(saved.ignoredEntryIds);
       void (async () => {
         const normalizedEntries = makeSavedEntriesUnique(saved.entries);
-        const alreadyLaunched = await findExistingPixRef.current(normalizedEntries);
+        const cycleEntries = normalizedEntries.filter((entry) => belongsToInvoiceCycle(entry, csvInvoiceCycle));
+        const alreadyLaunched = await findExistingPixRef.current(cycleEntries, csvInvoiceCycle.closingDay);
         if (!active) return;
         const duplicates = new Set(alreadyLaunched.map((entry) => entry.id));
         const ignoredIds = new Set(saved.ignoredEntryIds);
-        setIgnoredCsvEntries(normalizedEntries.filter((entry) => ignoredIds.has(entry.id) && !duplicates.has(entry.id)));
-        pendingPixEntriesChangeRef.current(normalizedEntries.filter((entry) => !ignoredIds.has(entry.id) && !duplicates.has(entry.id)));
+        setIgnoredCsvEntries(cycleEntries.filter((entry) => ignoredIds.has(entry.id) && !duplicates.has(entry.id)));
+        pendingPixEntriesChangeRef.current(cycleEntries.filter((entry) => !ignoredIds.has(entry.id) && !duplicates.has(entry.id)));
       })();
     }).catch(() => {
       if (active) toast.error("Não foi possível carregar a importação de PIX salva.");
     });
     return () => { active = false; };
-  }, [account, isCsvModalOpen]);
+  }, [account, csvInvoiceCycle, isCsvModalOpen]);
   const processCsv = async (file?: File) => {
     if (!file) return;
+    if (!csvInvoiceCycle) {
+      toast.error("Não foi possível identificar o mês da fatura ou o fechamento do cartão principal.");
+      return;
+    }
     if (!file.name.toLowerCase().endsWith(".csv")) {
       toast.error("Selecione um arquivo CSV.");
       return;
@@ -215,18 +244,23 @@ export default function DashboardPixDialogs({
           .trim() || entry.description,
       }));
       await onSaveCsvImport(file.name, candidates);
-      const alreadyLaunched = await onFindExistingPix(candidates);
+      const cycleEntries = candidates.filter((entry) => belongsToInvoiceCycle(entry, csvInvoiceCycle));
+      const alreadyLaunched = await onFindExistingPix(cycleEntries, csvInvoiceCycle.closingDay);
       const alreadyLaunchedIds = new Set(alreadyLaunched.map((entry) => entry.id));
       const ignoredIds = new Set(ignoredEntryIds);
-      const newEntries = candidates.filter((entry) => !alreadyLaunchedIds.has(entry.id) && !ignoredIds.has(entry.id));
-      setIgnoredCsvEntries(candidates.filter((entry) => ignoredIds.has(entry.id) && !alreadyLaunchedIds.has(entry.id)));
-      if (!newEntries.length) {
-        setCsvFileName(file.name);
+      const newEntries = cycleEntries.filter((entry) => !alreadyLaunchedIds.has(entry.id) && !ignoredIds.has(entry.id));
+      setIgnoredCsvEntries(cycleEntries.filter((entry) => ignoredIds.has(entry.id) && !alreadyLaunchedIds.has(entry.id)));
+      setCsvFileName(file.name);
+      if (!cycleEntries.length) {
         onPendingPixEntriesChange([]);
-        toast.info("Todos os PIX deste arquivo já estão lançados.");
+        toast.info("Nenhum PIX deste arquivo pertence ao ciclo da fatura selecionada.");
         return;
       }
-      setCsvFileName(file.name);
+      if (!newEntries.length) {
+        onPendingPixEntriesChange([]);
+        toast.info("Todos os PIX deste ciclo já estão lançados ou ignorados.");
+        return;
+      }
       onPendingPixEntriesChange(newEntries.map((entry) => ({
         ...entry,
         note: entry.description
@@ -234,7 +268,7 @@ export default function DashboardPixDialogs({
           .replace(/\s*\([^)]*Transferência enviada[^)]*\)\s*$/i, "")
           .trim() || entry.description,
       })));
-      toast.success(`${newEntries.length} PIX novo(s) encontrado(s). ${parsed.length - newEntries.length} já lançado(s) ignorado(s).`);
+      toast.success(`${newEntries.length} PIX novo(s) encontrado(s). ${cycleEntries.length - newEntries.length} já lançado(s) ou ignorado(s).`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível ler o CSV.");
     } finally {

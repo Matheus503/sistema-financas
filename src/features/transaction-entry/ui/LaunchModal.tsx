@@ -71,6 +71,7 @@ type Props = {
     date?: string;
     category?: string;
     note?: string;
+    pixClosingDayOverride?: number;
   } | null;
 };
 
@@ -635,6 +636,13 @@ export default function LaunchModal({
       return;
     }
 
+    const pixClosingDayOverride = Number(initialValues?.pixClosingDayOverride);
+    const pixClosingDay = Number.isInteger(pixClosingDayOverride)
+      && pixClosingDayOverride >= 1
+      && pixClosingDayOverride <= 31
+      ? pixClosingDayOverride
+      : getAccountClosingDay(selected);
+
     if ((isCreditCardSelected || isPixSelected) && !category) {
       toast.error("Selecione uma categoria.");
 
@@ -666,7 +674,7 @@ export default function LaunchModal({
 
       if (isCreditCardSelected || isPixSelected) {
         const closingDay = isPixSelected
-          ? getAccountClosingDay(selected)
+          ? pixClosingDay
           : getCreditCardClosingDay(selected);
         const currentInvoiceMonth = getInvoiceMonth(
           getTodayDateKey(),
@@ -837,7 +845,7 @@ export default function LaunchModal({
         const invoiceMonth = getInvoiceMonth(
           launchDate,
           isPixSelected
-            ? getAccountClosingDay(selected)
+            ? pixClosingDay
             : getCreditCardClosingDay(selected),
         );
 
@@ -904,7 +912,7 @@ export default function LaunchModal({
                 ? {}
                 : { dia_vencimento: selected.dia_vencimento }),
               dia_fechamento: isPixSelected
-                ? getAccountClosingDay(selected)
+                ? pixClosingDay
                 : getCreditCardClosingDay(selected),
               ...(isPixSelected
                 ? {}

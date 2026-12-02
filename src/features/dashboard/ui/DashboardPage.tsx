@@ -3,13 +3,14 @@
 import { useValueVisibility } from "../../../hooks/useValueVisibility";
 import { calculateDashboardRealBalance } from "../../../domain/finance/accountBalance";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { User } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { getCurrentWebUser, observeWebUser, signOutWebUser } from "../../auth/application/webSession";
 import type { GroupMemberListItem } from "../../../domain/finance/groupMember";
 import {
+  getCreditCardClosingDay,
   isCalculatedAccount,
   isCreditCardAccount,
   isInstallmentAccount,
@@ -26,7 +27,7 @@ import DashboardHeader from "./components/DashboardHeader";
 import DashboardFinanceArea from "./components/DashboardFinanceArea";
 import DashboardAccountDialogs from "./components/DashboardAccountDialogs";
 import DashboardPixDialogs from "./components/DashboardPixDialogs";
-import type { PixCsvEntry } from "./components/DashboardPixDialogs";
+import type { PixCsvEntry, PixCsvInvoiceCycle } from "./components/DashboardPixDialogs";
 import DashboardProfileDialogs from "./components/DashboardProfileDialogs";
 import DashboardOverview, { type DashboardArea } from "./components/DashboardOverview";
 import InvestorSettingsPanel from "./components/InvestorSettingsPanel";
@@ -34,6 +35,7 @@ import FinancialGoalsPanel from "./components/FinancialGoalsPanel";
 import { useModalKeyboardActions } from "../../../hooks/useModalKeyboardActions";
 import { getDashboardAverageBalance } from "../application/getDashboardAverageBalance";
 import { getDashboardMonths } from "../application/getDashboardMonths";
+import { getInvoiceMonth } from "../../../domain/finance/installment";
 import {
   createNextDashboardMonth,
   removeDashboardAccount,
@@ -82,7 +84,7 @@ export default function DashboardPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [launchInitialValues, setLaunchInitialValues] = useState<{
-    accountId?: string; value?: number; date?: string; note?: string;
+    accountId?: string; value?: number; date?: string; note?: string; pixClosingDayOverride?: number;
   } | null>(null);
   const [launchTarget, setLaunchTarget] = useState<{ monthId: string; accounts: FinanceAccount[] } | null>(null);
   const [createModal, setCreateModal] = useState<{
@@ -140,6 +142,25 @@ export default function DashboardPage() {
     getAccountValue,
     saldo,
   } = useDashboardFinance();
+
+  const pixCsvInvoiceCycle = useMemo<PixCsvInvoiceCycle | null>(() => {
+    const selectedMonth = months.find((month) => month.id === monthId);
+    if (!selectedMonth) return null;
+
+    const activeCreditCards = accounts.filter(
+      (account) => isCreditCardAccount(account) && account.isArchived !== true,
+    );
+    const primaryCreditCard = activeCreditCards.find(
+      (account) => account.isPrimaryCreditCard === true,
+    ) || activeCreditCards[0];
+    if (!primaryCreditCard) return null;
+
+    return {
+      year: selectedMonth.year,
+      month: selectedMonth.month,
+      closingDay: getCreditCardClosingDay(primaryCreditCard),
+    };
+  }, [accounts, monthId, months]);
 
   useEffect(() => {
     if (!groupId) {
@@ -658,18 +679,18 @@ export default function DashboardPage() {
       toast.error("Não foi possível identificar o mês ou a conta PIX atual.");
       return;
     }
+    if (!pixCsvInvoiceCycle) {
+      toast.error("Não foi possível identificar o fechamento do cartão principal neste mês.");
+      return;
+    }
     if (!Number.isFinite(entry.amount) || entry.amount <= 0) {
       toast.error("O arquivo contém um valor PIX inválido.");
       return;
     }
-    const [year, month] = entry.date.split("-").map(Number);
-    const targetMonth = months.find((item) => item.id === monthId);
-    if (!targetMonth) { toast.error("Mês atual não encontrado."); return; }
-    const targetMonthId = year === targetMonth.year && month === targetMonth.month
-      ? monthId
-      : months.find((item) => item.year === year && item.month === month)?.id;
+    const invoiceMonth = getInvoiceMonth(entry.date, pixCsvInvoiceCycle.closingDay);
+    const targetMonthId = months.find((item) => item.year === invoiceMonth.year && item.month === invoiceMonth.month)?.id;
     if (!targetMonthId) {
-      toast.error(`Não há um mês ${String(month).padStart(2, "0")}/${year} criado no sistema para esta transação.`);
+      toast.error(`Não há uma fatura ${String(invoiceMonth.month).padStart(2, "0")}/${invoiceMonth.year} criada no sistema para esta transação.`);
       return;
     }
     const { loadLaunchMonthAccounts } = await import("../../transaction-entry/application/launchCommands");
@@ -682,19 +703,25 @@ export default function DashboardPage() {
       return;
     }
     setLaunchTarget({ monthId: targetMonthId, accounts: targetMonthAccounts });
-    setLaunchInitialValues({ accountId: targetPixAccount.id, value: entry.amount, date: entry.date, note: entry.note });
+    setLaunchInitialValues({
+      accountId: targetPixAccount.id,
+      value: entry.amount,
+      date: entry.date,
+      note: entry.note,
+      pixClosingDayOverride: pixCsvInvoiceCycle.closingDay,
+    });
     setShowForm(true);
   };
 
-  const findExistingPixFromCsv = async (entries: PixCsvEntry[]) => {
+  const findExistingPixFromCsv = async (entries: PixCsvEntry[], closingDay: number) => {
     if (!groupId) return [];
     const { getDashboardMonths } = await import("../application/getDashboardMonths");
     const { loadDashboardMonth } = await import("../application/dashboardFinance");
     const availableMonths = await getDashboardMonths(user?.uid || "", groupId);
     const monthByPeriod = new Map(availableMonths.map((item) => [`${item.year}-${item.month}`, item]));
     const periods = [...new Set(entries.map((entry) => {
-      const [year, month] = entry.date.split("-").map(Number);
-      return `${year}-${month}`;
+      const invoiceMonth = getInvoiceMonth(entry.date, closingDay);
+      return `${invoiceMonth.year}-${invoiceMonth.month}`;
     }))];
     const loaded = await Promise.all(periods.map(async (period) => {
       const month = monthByPeriod.get(period);
@@ -711,8 +738,8 @@ export default function DashboardPage() {
       transactionsByPeriod.set(periods[index], result.transactions.filter((transaction) => result.pixAccountIds.has(transaction.accountId || "")));
     });
     return entries.filter((entry) => {
-      const periodParts = entry.date.split("-");
-      const transactionsForMonth = transactionsByPeriod.get(`${Number(periodParts[0])}-${Number(periodParts[1])}`) || [];
+      const invoiceMonth = getInvoiceMonth(entry.date, closingDay);
+      const transactionsForMonth = transactionsByPeriod.get(`${invoiceMonth.year}-${invoiceMonth.month}`) || [];
       return transactionsForMonth.some((transaction) =>
         transaction.date === entry.date
         &&
@@ -1028,6 +1055,7 @@ export default function DashboardPage() {
       {/* MODAL LANÇAMENTO */}
       <DashboardPixDialogs
         account={pixAccount}
+        csvInvoiceCycle={pixCsvInvoiceCycle}
         isCsvModalOpen={isPixCsvModalOpen}
         pendingPixEntries={pendingPixEntries}
         transactions={transactions}
