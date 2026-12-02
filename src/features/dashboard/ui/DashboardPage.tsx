@@ -699,7 +699,7 @@ export default function DashboardPage() {
       : await loadLaunchMonthAccounts(targetMonthId);
     const targetPixAccount = targetMonthAccounts.find((item) => item.name.trim().toLocaleLowerCase("pt-BR") === "pix");
     if (!targetPixAccount) {
-      toast.error(`Não encontrei a conta PIX de ${String(month).padStart(2, "0")}/${year}.`);
+      toast.error(`Não encontrei a conta PIX de ${String(invoiceMonth.month).padStart(2, "0")}/${invoiceMonth.year}.`);
       return;
     }
     setLaunchTarget({ monthId: targetMonthId, accounts: targetMonthAccounts });
