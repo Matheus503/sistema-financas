@@ -2,6 +2,7 @@ import {
   confirmFinancialGoalContribution,
   deleteFinancialGoal,
   getFinancialGoalsData,
+  reorderFinancialGoalPriorities,
   saveFinancialGoal,
   updateFinancialGoalContribution,
 } from "../../financial-goals/data/financialGoalsService";
@@ -20,6 +21,14 @@ export const financialGoalsRepository = {
     input: FinancialGoalInput,
     goalId?: string,
   ) => saveFinancialGoal(groupId, userId, year, month, monthId, input, goalId, db),
+  reorder: (
+    groupId: string,
+    userId: string,
+    year: number,
+    month: number,
+    monthId: string,
+    orderedGoalIds: string[],
+  ) => reorderFinancialGoalPriorities(groupId, userId, year, month, monthId, orderedGoalIds, db),
   confirmContribution: (
     groupId: string,
     userId: string,

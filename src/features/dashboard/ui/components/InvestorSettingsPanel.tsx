@@ -267,15 +267,15 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
     }
     return totals;
   }, Object.fromEntries(categories.map((category) => [category.id, 0])) as InvestmentTargets);
-  const cumulativeInvestedCents = Object.entries(accumulatedInvestments).reduce(
-    (total, [categoryId, amountCents]) => categoryId === "opportunities" ? total : total + amountCents,
-    0,
-  );
-  const previousCalendarMonth = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
-  const previousMonthInvestedCents = cumulativeMovements.reduce((total, movement) => {
-    if (movement.type !== "purchase" || movement.year !== previousCalendarMonth.year || movement.month !== previousCalendarMonth.month) return total;
-    return total + movement.amountCents;
-  }, 0);
+  let cumulativeInvestedCents = 0;
+  let previousClosingInvestedCents = 0;
+  for (const movement of cumulativeMovements) {
+    if (movement.type !== "purchase" || !movement.category || movement.category === "opportunities") continue;
+    cumulativeInvestedCents += movement.amountCents;
+    if (movement.year !== year || movement.month !== month) {
+      previousClosingInvestedCents += movement.amountCents;
+    }
+  }
   const chartCategories = categories.filter((category) => selectedCategoryIds.includes(category.id) || (accumulatedInvestments[category.id] || 0) > 0);
   const monthlyEvolution = (() => {
     const monthKeys = [...new Set(cumulativeMovements.map((movement) => `${movement.year}-${String(movement.month).padStart(2, "0")}`))].sort();
@@ -686,8 +686,8 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
             <span className="block truncate text-xs text-zinc-400">Total investido</span>
             <span className="mt-1 block truncate text-base font-semibold tabular-nums text-white sm:text-lg">{displaySummaryMoney(cumulativeInvestedCents)}</span>
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-purple-500/15 pt-2">
-              <span className="truncate text-[11px] text-zinc-500">Mês anterior</span>
-              <span className="shrink-0 text-xs font-medium tabular-nums text-purple-200">{displaySummaryMoney(previousMonthInvestedCents)}</span>
+              <span className="text-[11px] text-zinc-500">Total do mês anterior</span>
+              <span className="shrink-0 text-xs font-medium tabular-nums text-purple-200">{displaySummaryMoney(previousClosingInvestedCents)}</span>
             </div>
           </div>
         </div>

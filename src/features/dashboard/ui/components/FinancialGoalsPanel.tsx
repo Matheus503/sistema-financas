@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, ChevronDown, ChevronUp, Plus, Search, Target, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { Check, ChevronDown, ChevronUp, GripVertical, Plus, Search, Target, Trash2, X } from "lucide-react";
 import ReportDetailDialog from "../../../../components/ReportDetailDialog";
 import type { FinancialGoal } from "../../../../domain/finance/financialGoal";
 import {
   confirmGoalContributionForMonth,
   loadFinancialGoals,
   removeFinancialGoal,
+  reorderFinancialGoalsForMonth,
   saveFinancialGoalForMonth,
   updateGoalContributionForMonth,
 } from "../../application/financialGoals";
@@ -66,6 +67,9 @@ export default function FinancialGoalsPanel({
   const [goalSearch, setGoalSearch] = useState("");
   const [monthlyContributionInputs, setMonthlyContributionInputs] = useState<Record<string, string>>({});
   const [expandedGoalIds, setExpandedGoalIds] = useState<Set<string>>(() => new Set());
+  const [draggedGoalId, setDraggedGoalId] = useState<string | null>(null);
+  const [dropTargetGoalId, setDropTargetGoalId] = useState<string | null>(null);
+  const [dropPosition, setDropPosition] = useState<"before" | "after">("before");
 
   const refreshData = useCallback(async () => {
     const data = await loadFinancialGoals(groupId, year, month, monthId);
@@ -95,9 +99,9 @@ export default function FinancialGoalsPanel({
 
   const isReady = loadedKey === selectedKey && !loadError;
   const normalizedGoalSearch = normalizeSearchText(goalSearch.trim());
-  const matchingGoals = goals
-    .filter((goal) => normalizeSearchText(goal.name).includes(normalizedGoalSearch))
-    .sort((a, b) => a.priority - b.priority);
+  const orderedGoals = [...goals].sort((a, b) => a.priority - b.priority);
+  const matchingGoals = orderedGoals.filter((goal) => normalizeSearchText(goal.name).includes(normalizedGoalSearch));
+  const canReorderGoals = isReady && !isSaving && !normalizedGoalSearch && orderedGoals.length > 1;
   const openNewGoal = () => {
     setEditingGoal(null);
     setName("");
@@ -212,6 +216,59 @@ export default function FinancialGoalsPanel({
     }
   };
 
+  const persistGoalOrder = async (nextOrder: FinancialGoal[]) => {
+    if (!canReorderGoals) return;
+    const orderedGoalIds = nextOrder.map((goal) => goal.id);
+    if (orderedGoalIds.every((goalId, index) => goalId === orderedGoals[index]?.id)) return;
+
+    setIsSaving(true);
+    setMessage("");
+    setDraggedGoalId(null);
+    setDropTargetGoalId(null);
+    try {
+      await reorderFinancialGoalsForMonth(groupId, userId, year, month, monthId, orderedGoalIds);
+      await refreshData();
+    } catch (error) {
+      console.error("Erro ao reorganizar os objetivos financeiros:", error);
+      try { await refreshData(); } catch { /* Keep the reorder error visible. */ }
+      setMessage(error instanceof Error ? error.message : "Não foi possível atualizar a prioridade dos objetivos.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const dropGoalOn = (event: DragEvent<HTMLElement>, targetGoalId: string) => {
+    event.preventDefault();
+    const sourceGoalId = event.dataTransfer.getData("text/plain") || draggedGoalId;
+    setDraggedGoalId(null);
+    setDropTargetGoalId(null);
+    if (!canReorderGoals || !sourceGoalId || sourceGoalId === targetGoalId) return;
+
+    const nextOrder = [...orderedGoals];
+    const sourceIndex = nextOrder.findIndex((goal) => goal.id === sourceGoalId);
+    if (sourceIndex < 0) return;
+    const [sourceGoal] = nextOrder.splice(sourceIndex, 1);
+    const targetIndex = nextOrder.findIndex((goal) => goal.id === targetGoalId);
+    if (!sourceGoal || targetIndex < 0) return;
+    const targetBounds = event.currentTarget.getBoundingClientRect();
+    const insertAfterTarget = orderedGoals.findIndex((goal) => goal.id === targetGoalId) > 0
+      && event.clientY > targetBounds.top + targetBounds.height / 2;
+    nextOrder.splice(targetIndex + (insertAfterTarget ? 1 : 0), 0, sourceGoal);
+    void persistGoalOrder(nextOrder);
+  };
+
+  const moveGoalWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>, goalId: string) => {
+    if (!canReorderGoals || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    const currentIndex = orderedGoals.findIndex((goal) => goal.id === goalId);
+    const targetIndex = currentIndex + (event.key === "ArrowUp" ? -1 : 1);
+    if (targetIndex < 0 || targetIndex >= orderedGoals.length) return;
+    const nextOrder = [...orderedGoals];
+    const [goal] = nextOrder.splice(currentIndex, 1);
+    nextOrder.splice(targetIndex, 0, goal);
+    void persistGoalOrder(nextOrder);
+  };
+
   return (
     <div className="category-scroll max-h-[calc(100dvh-12rem)] min-h-[420px] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 pr-3 sm:p-8 sm:pr-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -253,8 +310,38 @@ export default function FinancialGoalsPanel({
             const isExpanded = expandedGoalIds.has(goal.id);
             const detailsId = `financial-goal-details-${goal.id}`;
             return (
-              <article key={goal.id} className="self-start rounded-xl border border-zinc-800 bg-black/20 p-3 transition-colors">
+              <article
+                key={goal.id}
+                onDragOver={(event) => {
+                  if (!canReorderGoals || !draggedGoalId || draggedGoalId === goal.id) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  const targetIndex = orderedGoals.findIndex((item) => item.id === goal.id);
+                  setDropTargetGoalId(goal.id);
+                  setDropPosition(targetIndex > 0 && event.clientY > bounds.top + bounds.height / 2 ? "after" : "before");
+                }}
+                onDrop={(event) => dropGoalOn(event, goal.id)}
+                className={`relative self-start rounded-xl border bg-black/20 p-3 transition-colors ${draggedGoalId === goal.id ? "opacity-50" : "border-zinc-800"} ${dropTargetGoalId === goal.id && dropPosition === "before" ? "border-t-2 border-t-purple-400" : ""} ${dropTargetGoalId === goal.id && dropPosition === "after" ? "border-b-2 border-b-purple-400" : ""}`}
+              >
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    draggable={canReorderGoals}
+                    disabled={!isReady || isSaving || orderedGoals.length < 2 || !!normalizedGoalSearch}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData("text/plain", goal.id);
+                      event.dataTransfer.effectAllowed = "move";
+                      setDraggedGoalId(goal.id);
+                    }}
+                    onDragEnd={() => { setDraggedGoalId(null); setDropTargetGoalId(null); }}
+                    onKeyDown={(event) => moveGoalWithKeyboard(event, goal.id)}
+                    aria-label={`Reordenar ${goal.name}, prioridade ${goal.priority}. Use as setas para cima e para baixo.`}
+                    title={normalizedGoalSearch ? "Limpe a busca para reorganizar os objetivos" : `Arraste para alterar a prioridade (${goal.priority})`}
+                    className="shrink-0 cursor-grab rounded-md p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-purple-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <GripVertical size={16} aria-hidden="true" />
+                  </button>
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-medium">{goal.name}</h3>
                   </div>

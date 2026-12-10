@@ -30,6 +30,17 @@ export function saveFinancialGoalForMonth(
   );
 }
 
+export function reorderFinancialGoalsForMonth(
+  groupId: string,
+  userId: string,
+  year: number,
+  month: number,
+  monthId: string,
+  orderedGoalIds: string[],
+) {
+  return financialGoalsRepository.reorder(groupId, userId, year, month, monthId, orderedGoalIds);
+}
+
 export function confirmGoalContributionForMonth(
   groupId: string,
   userId: string,

@@ -270,6 +270,75 @@ export async function saveFinancialGoal(
   await batch.commit();
 }
 
+export async function reorderFinancialGoalPriorities(
+  groupId: string,
+  userId: string,
+  year: number,
+  month: number,
+  monthId: string,
+  orderedGoalIds: string[],
+  firestore: Firestore,
+) {
+  await assertMonthExists(groupId, monthId, year, month, firestore);
+  if (new Set(orderedGoalIds).size !== orderedGoalIds.length) {
+    throw new Error("A ordem dos objetivos contém itens duplicados.");
+  }
+  if (orderedGoalIds.length > 500) {
+    throw new Error("Não é possível reorganizar mais de 500 objetivos de uma vez.");
+  }
+
+  const effectiveMonth = getMonthKey(year, month);
+  const settings = await loadGoalSettings(groupId, firestore);
+  const goalRecords = settings.goals as Array<Record<string, unknown> & { id: string }>;
+  const planRecords = settings.plans as Array<Record<string, unknown> & { id: string }>;
+  const activePlans = new Map<string, Record<string, unknown> & { id: string }>();
+
+  for (const goal of goalRecords) {
+    const createdMonth = String(goal.createdMonth || "");
+    if (!createdMonth || createdMonth > effectiveMonth) continue;
+    const currentPlan = planRecords
+      .filter((plan) => plan.goalId === goal.id && typeof plan.effectiveMonth === "string" && plan.effectiveMonth <= effectiveMonth)
+      .sort(comparePlanSnapshots)
+      .at(-1);
+    if (currentPlan && currentPlan.status !== "deleted") activePlans.set(goal.id, currentPlan);
+  }
+
+  if (activePlans.size !== orderedGoalIds.length || orderedGoalIds.some((goalId) => !activePlans.has(goalId))) {
+    throw new Error("A lista de objetivos mudou. Atualize a tela e tente novamente.");
+  }
+
+  const batch = writeBatch(firestore);
+  let hasChanges = false;
+  orderedGoalIds.forEach((goalId, priority) => {
+    const currentPlan = activePlans.get(goalId);
+    if (!currentPlan || Math.max(0, getInteger(currentPlan.priority)) === priority) return;
+    hasChanges = true;
+
+    if (currentPlan.effectiveMonth === effectiveMonth) {
+      batch.update(doc(firestore, "settings", currentPlan.id), { priority });
+      return;
+    }
+
+    const goal = goalRecords.find((item) => item.id === goalId);
+    batch.set(doc(collection(firestore, "settings")), {
+      groupId,
+      kind: "financialGoalPlan",
+      goalId,
+      effectiveMonth,
+      name: String(currentPlan.name || goal?.name || "Objetivo"),
+      priority,
+      targetAmountCents: getInteger(currentPlan.targetAmountCents ?? goal?.targetAmountCents),
+      durationMonths: getInteger(currentPlan.durationMonths),
+      startingReservedCents: getInteger(currentPlan.startingReservedCents),
+      status: "active",
+      createdBy: userId,
+      createdAt: serverTimestamp(),
+    });
+  });
+
+  if (hasChanges) await batch.commit();
+}
+
 export async function confirmFinancialGoalContribution(
   groupId: string,
   userId: string,
