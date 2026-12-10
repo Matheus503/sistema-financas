@@ -1,6 +1,7 @@
 export type FinancialGoal = {
   id: string;
   name: string;
+  priority: number;
   targetAmountCents: number;
   durationMonths: number;
   monthlyAmountCents: number;
@@ -15,6 +16,7 @@ export type FinancialGoal = {
 
 export type FinancialGoalInput = {
   name: string;
+  priority: number;
   targetAmountCents: number;
   durationMonths: number;
 };

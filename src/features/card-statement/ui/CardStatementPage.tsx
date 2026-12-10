@@ -83,6 +83,7 @@ function ExtratoContent() {
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [filterCategory, setFilterCategory] = useState("");
   const [filterLauncher, setFilterLauncher] = useState(ALL_LAUNCHERS);
+  const [filterSearch, setFilterSearch] = useState("");
   const [filterCreditCard, setFilterCreditCard] = useState(
     () => requestedCreditCardId || ALL_CREDIT_CARDS,
   );
@@ -133,28 +134,9 @@ function ExtratoContent() {
       .toLowerCase()
       .trim();
 
-  const getMemberLabel = (member: GroupMemberListItem) =>
-    member.name || member.email.split("@")[0] || "Sem nome";
-
-  const getSelectedLauncherLabel = () => {
-    if (filterLauncher === ALL_LAUNCHERS) return "Todos os Lancamentos";
-
-    const member = groupMembers.find((item) => item.id === filterLauncher);
-    return member ? `Lancamentos ${getMemberLabel(member)}` : "Lancamentos";
-  };
-
   const creditCardAccounts = useMemo(() => {
     return accounts.filter((account) => isCreditCardAccount(account));
   }, [accounts]);
-
-  const getSelectedCreditCardLabel = () => {
-    if (filterCreditCard === ALL_CREDIT_CARDS) return "Todos os cartões";
-
-    const card = creditCardAccounts.find(
-      (item) => item.id === filterCreditCard,
-    );
-    return card?.name || "Cartão";
-  };
 
   const closeEdit = () => {
     setShowEdit(false);
@@ -455,7 +437,47 @@ function ExtratoContent() {
   }, [loadExtrato, router]);
 
   const filteredItems = useMemo(() => {
+    const searchTerm = normalizeText(filterSearch);
     return allItems.filter((item) => {
+      if (searchTerm) {
+        const itemDateKey = normalizeDateKey(item.date);
+        const dateLabel = itemDateKey ? formatDateLabel(itemDateKey) : "";
+        const displayCategory = item.transactionType === "installment_anticipation_discount"
+          ? "Desconto antecipação"
+          : item.category || "Lançamento";
+        const value = Number(item.value || 0);
+        const searchableValues = [
+          ...Object.values(item).map((value) => String(value ?? "")),
+          displayCategory,
+          dateLabel,
+          formatMoney(value),
+          value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          item.installmentCurrent && item.installmentTotal
+            ? `${item.installmentCurrent}/${item.installmentTotal}`
+            : "",
+        ];
+        const searchableText = searchableValues.map(normalizeText);
+        const searchableNumbers = [
+          String(value),
+          formatMoney(value),
+          value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          itemDateKey,
+          dateLabel,
+          item.installmentCurrent && item.installmentTotal
+            ? `${item.installmentCurrent}/${item.installmentTotal}`
+            : "",
+        ].map((value) => value.replace(/\D/g, ""));
+        const searchTerms = searchTerm.split(/\s+/).filter(Boolean);
+        const matchesSearch = searchTerms.every((term) =>
+          searchableText.some((field) => field.includes(term))
+          || (/^\d+$/.test(term) && searchableNumbers.some((field) => field.includes(term))),
+        );
+
+        if (!matchesSearch) {
+          return false;
+        }
+      }
+
       if (
         filterCreditCard !== ALL_CREDIT_CARDS &&
         item.accountId !== filterCreditCard
@@ -484,6 +506,7 @@ function ExtratoContent() {
     });
   }, [
     allItems,
+    filterSearch,
     filterCreditCard,
     filterStartDate,
     filterEndDate,
@@ -783,9 +806,6 @@ function ExtratoContent() {
         onBack={() => router.push("/dashboard")}
       />
       <CardStatementFilters
-        monthTitle={monthTitle}
-        selectedCreditCardLabel={getSelectedCreditCardLabel()}
-        selectedLauncherLabel={getSelectedLauncherLabel()}
         periodLabel={getDateRangeLabel()}
         periodFilter={periodFilter}
         periodOptions={[
@@ -800,6 +820,7 @@ function ExtratoContent() {
         filterCategory={filterCategory}
         filterLauncher={filterLauncher}
         filterCreditCard={filterCreditCard}
+        filterSearch={filterSearch}
         categories={categories}
         members={groupMembers}
         creditCards={creditCardAccounts}
@@ -815,8 +836,10 @@ function ExtratoContent() {
         onFilterCategory={setFilterCategory}
         onFilterLauncher={setFilterLauncher}
         onFilterCreditCard={setFilterCreditCard}
+        onFilterSearch={setFilterSearch}
         onClearFilters={() => {
           clearDateRange();
+          setFilterSearch("");
           setFilterCategory("");
           setFilterCreditCard(ALL_CREDIT_CARDS);
           setFilterLauncher(currentUserId || ALL_LAUNCHERS);

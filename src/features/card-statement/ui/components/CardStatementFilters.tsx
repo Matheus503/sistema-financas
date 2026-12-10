@@ -1,5 +1,6 @@
 "use client";
 
+import { Search, X } from "lucide-react";
 import SearchSelect from "../../../../components/SearchSelect";
 import type { FinanceAccount } from "../../../../domain/finance/account";
 import type { GroupMemberListItem } from "../../../../domain/finance/groupMember";
@@ -8,9 +9,6 @@ import type { ReactNode } from "react";
 type PeriodOption = { label: string; value: string };
 
 type CardStatementFiltersProps = {
-  monthTitle: string;
-  selectedCreditCardLabel: string;
-  selectedLauncherLabel: string;
   periodLabel: string;
   periodFilter: string;
   periodOptions: PeriodOption[];
@@ -21,6 +19,7 @@ type CardStatementFiltersProps = {
   filterCategory: string;
   filterLauncher: string;
   filterCreditCard: string;
+  filterSearch: string;
   categories: string[];
   members: GroupMemberListItem[];
   creditCards: FinanceAccount[];
@@ -36,13 +35,11 @@ type CardStatementFiltersProps = {
   onFilterCategory: (value: string) => void;
   onFilterLauncher: (value: string) => void;
   onFilterCreditCard: (value: string) => void;
+  onFilterSearch: (value: string) => void;
   onClearFilters: () => void;
 };
 
 export default function CardStatementFilters({
-  monthTitle,
-  selectedCreditCardLabel,
-  selectedLauncherLabel,
   periodLabel,
   periodFilter,
   periodOptions,
@@ -53,6 +50,7 @@ export default function CardStatementFilters({
   filterCategory,
   filterLauncher,
   filterCreditCard,
+  filterSearch,
   categories,
   members,
   creditCards,
@@ -68,6 +66,7 @@ export default function CardStatementFilters({
   onFilterCategory,
   onFilterLauncher,
   onFilterCreditCard,
+  onFilterSearch,
   onClearFilters,
 }: CardStatementFiltersProps) {
   const nextCalendarMonth = new Date(
@@ -78,7 +77,32 @@ export default function CardStatementFilters({
 
   return (
     <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 mb-6">
-      <div className="grid gap-3 md:grid-cols-[240px_1fr_1fr_240px_160px] items-end">
+      <div className="grid gap-3 items-end md:grid-cols-2 xl:grid-cols-[minmax(220px,1.25fr)_minmax(180px,1fr)_minmax(150px,1fr)_minmax(170px,1fr)_minmax(180px,1fr)_160px]">
+        <div>
+          <label htmlFor="card-statement-search" className="mb-2 block text-xs text-zinc-400">Busca geral</label>
+          <div className="relative">
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+            <input
+              id="card-statement-search"
+              type="text"
+              value={filterSearch}
+              onChange={(event) => onFilterSearch(event.target.value)}
+              placeholder="Título, descrição, valor, data..."
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-800 py-2 pl-9 pr-9 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-purple-400"
+            />
+            {filterSearch && (
+              <button
+                type="button"
+                onClick={() => onFilterSearch("")}
+                aria-label="Limpar busca geral"
+                title="Limpar busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-500 transition hover:bg-zinc-700 hover:text-white focus-visible:outline-2 focus-visible:outline-purple-400"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
         <div className="relative">
           <label className="block text-xs text-zinc-400 mb-2">Período</label>
           <button
@@ -217,13 +241,6 @@ export default function CardStatementFilters({
         >
           Limpar filtros
         </button>
-      </div>
-
-      <div className="mt-3 text-xs text-zinc-500">
-        Fatura: {monthTitle} - {selectedCreditCardLabel}
-        {filterStartDate || filterEndDate ? ` • Período: ${periodLabel}` : ""}
-        {filterCategory ? ` • Categoria: ${filterCategory}` : ""}
-        {` • ${selectedLauncherLabel}`}
       </div>
     </div>
   );

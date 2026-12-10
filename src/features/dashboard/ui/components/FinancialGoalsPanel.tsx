@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, Plus, Target, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Plus, Search, Target, Trash2, X } from "lucide-react";
 import ReportDetailDialog from "../../../../components/ReportDetailDialog";
 import type { FinancialGoal } from "../../../../domain/finance/financialGoal";
 import {
@@ -34,6 +34,10 @@ const formatCurrencyTyping = (value: string) => {
   const cents = Number(value.replace(/\D/g, ""));
   return formatCurrencyField(cents);
 };
+const normalizeSearchText = (value: string) => value
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .toLocaleLowerCase("pt-BR");
 
 export default function FinancialGoalsPanel({
   groupId,
@@ -56,9 +60,12 @@ export default function FinancialGoalsPanel({
   const [editingContributionAmount, setEditingContributionAmount] = useState("0,00");
   const [editingGoal, setEditingGoal] = useState<FinancialGoal | null>(null);
   const [name, setName] = useState("");
+  const [priority, setPriority] = useState("0");
   const [targetAmount, setTargetAmount] = useState("0,00");
   const [durationMonths, setDurationMonths] = useState("12");
+  const [goalSearch, setGoalSearch] = useState("");
   const [monthlyContributionInputs, setMonthlyContributionInputs] = useState<Record<string, string>>({});
+  const [expandedGoalIds, setExpandedGoalIds] = useState<Set<string>>(() => new Set());
 
   const refreshData = useCallback(async () => {
     const data = await loadFinancialGoals(groupId, year, month, monthId);
@@ -87,9 +94,14 @@ export default function FinancialGoalsPanel({
   }, [groupId, year, month, monthId, selectedKey, onMonthlyPlanChange]);
 
   const isReady = loadedKey === selectedKey && !loadError;
+  const normalizedGoalSearch = normalizeSearchText(goalSearch.trim());
+  const matchingGoals = goals
+    .filter((goal) => normalizeSearchText(goal.name).includes(normalizedGoalSearch))
+    .sort((a, b) => a.priority - b.priority);
   const openNewGoal = () => {
     setEditingGoal(null);
     setName("");
+    setPriority("0");
     setTargetAmount("0,00");
     setDurationMonths("12");
     setEditingContributionAmount("0,00");
@@ -100,6 +112,7 @@ export default function FinancialGoalsPanel({
   const openEditGoal = (goal: FinancialGoal) => {
     setEditingGoal(goal);
     setName(goal.name);
+    setPriority(String(goal.priority));
     setTargetAmount(formatCurrencyField(goal.targetAmountCents));
     setDurationMonths(String(goal.durationMonths || 12));
     setEditingContributionAmount(formatCurrencyField(goal.confirmedThisMonthCents));
@@ -111,10 +124,15 @@ export default function FinancialGoalsPanel({
     event.preventDefault();
     setMessage("");
     const parsedTarget = parseCurrency(targetAmount);
+    const parsedPriority = Number(priority);
     const parsedDuration = Number(durationMonths);
     const parsedContribution = editingGoal?.isConfirmedThisMonth ? parseCurrency(editingContributionAmount) : null;
     if (!name.trim() || !Number.isFinite(parsedTarget) || parsedTarget <= 0 || !Number.isInteger(parsedDuration) || parsedDuration < 1 || parsedDuration > 600) {
       setMessage("Informe um nome, uma meta maior que zero e um prazo entre 1 e 600 meses.");
+      return;
+    }
+    if (!priority.trim() || !Number.isSafeInteger(parsedPriority) || parsedPriority < 0) {
+      setMessage("Informe uma prioridade inteira maior ou igual a zero.");
       return;
     }
     if (parsedContribution !== null && (!Number.isFinite(parsedContribution) || parsedContribution <= 0)) {
@@ -126,6 +144,7 @@ export default function FinancialGoalsPanel({
       const targetAmountCents = Math.round(parsedTarget * 100);
       const goalSettingsChanged = !editingGoal
         || name.trim() !== editingGoal.name
+        || parsedPriority !== editingGoal.priority
         || targetAmountCents !== editingGoal.targetAmountCents
         || parsedDuration !== editingGoal.durationMonths;
       const contributionAmountCents = parsedContribution === null ? null : Math.round(parsedContribution * 100);
@@ -135,6 +154,7 @@ export default function FinancialGoalsPanel({
       if (goalSettingsChanged) {
         await saveFinancialGoalForMonth(groupId, userId, year, month, monthId, {
           name,
+          priority: parsedPriority,
           targetAmountCents,
           durationMonths: parsedDuration,
         }, editingGoal?.id);
@@ -198,9 +218,16 @@ export default function FinancialGoalsPanel({
         <div>
           <h2 className="text-2xl font-bold">Objetivos financeiros</h2>
         </div>
-        <button type="button" onClick={openNewGoal} disabled={!isReady || isSaving} className="inline-flex items-center gap-2 rounded-lg bg-purple-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-purple-500 disabled:opacity-50">
-          <Plus size={16} /> Novo objetivo
-        </button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+            <input type="text" value={goalSearch} onChange={(event) => setGoalSearch(event.target.value)} placeholder="Buscar objetivo" aria-label="Buscar objetivo pelo nome" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 py-2 pl-9 pr-9 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-purple-400" />
+            {goalSearch && <button type="button" onClick={() => setGoalSearch("")} aria-label="Limpar busca de objetivos" title="Limpar busca" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-purple-400"><X size={14} aria-hidden="true" /></button>}
+          </div>
+          <button type="button" onClick={openNewGoal} disabled={!isReady || isSaving} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-purple-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-purple-500 disabled:opacity-50">
+            <Plus size={16} /> Novo objetivo
+          </button>
+        </div>
       </div>
 
       {loadError && <div role="alert" className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{loadError}</div>}
@@ -213,46 +240,73 @@ export default function FinancialGoalsPanel({
           <p className="mt-1 text-sm text-zinc-400">Crie uma meta e defina quanto ficará reservado por mês.</p>
           <button type="button" onClick={openNewGoal} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-purple-600 px-3 py-2 text-sm font-semibold hover:bg-purple-500"><Plus size={16} /> Criar primeiro objetivo</button>
         </div>
+      ) : isReady && matchingGoals.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-zinc-700 bg-black/10 p-6 text-center">
+          <p className="text-sm text-zinc-300">Nenhum objetivo encontrado para “{goalSearch.trim()}”.</p>
+          <button type="button" onClick={() => setGoalSearch("")} className="mt-3 rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-white">Limpar busca</button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {goals.map((goal) => {
+          {matchingGoals.map((goal) => {
             const progress = goal.targetAmountCents > 0 ? Math.min(100, goal.reservedAmountCents / goal.targetAmountCents * 100) : 0;
             const remaining = Math.max(0, goal.targetAmountCents - goal.reservedAmountCents);
+            const isExpanded = expandedGoalIds.has(goal.id);
+            const detailsId = `financial-goal-details-${goal.id}`;
             return (
-              <article key={goal.id} className="rounded-xl border border-zinc-800 bg-black/20 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="truncate font-semibold">{goal.name}</h3>
-                    <p className="mt-1 text-xs text-zinc-400">Meta: {formatMoney(goal.targetAmountCents / 100)}</p>
+              <article key={goal.id} className="self-start rounded-xl border border-zinc-800 bg-black/20 p-3 transition-colors">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-sm font-medium">{goal.name}</h3>
                   </div>
-                </div>
-                <div className="mt-4 flex items-end justify-between gap-3">
-                  <div>
-                    <span className="text-xs text-zinc-400">Reservado</span>
-                    <strong className="mt-1 block text-xl tabular-nums">{formatMoney(goal.reservedAmountCents / 100)}</strong>
-                  </div>
-                  <span className="text-sm font-semibold tabular-nums text-purple-200">{progress.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>
-                </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={`Progresso de ${goal.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
-                  <div className="h-full rounded-full bg-purple-500 transition-all" style={{ width: `${progress}%` }} />
-                </div>
-                <p className="mt-3 text-xs text-zinc-400">
-                  {`Faltam ${formatMoney(remaining / 100)} · ${goal.estimatedMonthsAtCurrentPace ?? "—"} ${goal.estimatedMonthsAtCurrentPace === 1 ? "mês restante" : "meses restantes"}`}
-                </p>
-                {!goal.isConfirmedThisMonth && <label className="mt-3 block text-xs text-zinc-400">
-                  Valor para reservar neste mês
-                  <div className="mt-1 flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 px-3 focus-within:border-purple-400">
-                    <span className="text-sm text-zinc-500">R$</span>
-                    <input type="tel" inputMode="decimal" value={monthlyContributionInputs[goal.id] ?? "0,00"} onChange={(event) => setMonthlyContributionInputs((current) => ({ ...current, [goal.id]: formatCurrencyTyping(event.target.value) }))} disabled={!isReady || isSaving} className="w-full bg-transparent py-2 text-right tabular-nums text-white outline-none" aria-label={`Valor para reservar neste mês para ${goal.name}`} />
-                  </div>
-                </label>}
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
-                  <button type="button" disabled={!isReady || isSaving} onClick={() => openEditGoal(goal)} className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50">Editar</button>
-                  <button type="button" disabled={!isReady || isSaving} onClick={() => setGoalToDelete(goal)} aria-label={`Excluir objetivo ${goal.name}`} title="Excluir objetivo" className="inline-flex items-center justify-center rounded-md border border-red-500/30 px-2.5 py-1.5 text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"><Trash2 size={15} aria-hidden="true" /></button>
-                  <button type="button" disabled={!isReady || isSaving || goal.isConfirmedThisMonth || !Number.isFinite(parseCurrency(monthlyContributionInputs[goal.id] ?? "")) || parseCurrency(monthlyContributionInputs[goal.id] ?? "") <= 0} onClick={() => void confirmContribution(goal)} className={`ml-auto inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${goal.isConfirmedThisMonth ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "bg-purple-600 text-white hover:bg-purple-500"}`}>
-                    {goal.isConfirmedThisMonth ? <><Check size={14} /> Efetivado neste mês · {formatMoney(goal.confirmedThisMonthCents / 100)}</> : <>Efetivar reserva · {formatMoney(Math.round((parseCurrency(monthlyContributionInputs[goal.id] ?? "0,00") || 0) * 100) / 100)}</>}
+                  {!isExpanded && <span className="shrink-0 text-xs font-semibold tabular-nums text-purple-200">{progress.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}
+                  <button type="button" onClick={() => setExpandedGoalIds((current) => {
+                    const next = new Set(current);
+                    if (next.has(goal.id)) next.delete(goal.id);
+                    else next.add(goal.id);
+                    return next;
+                  })} aria-expanded={isExpanded} aria-controls={detailsId} aria-label={isExpanded ? `Recolher objetivo ${goal.name}` : `Expandir objetivo ${goal.name}`} title={isExpanded ? "Recolher objetivo" : "Expandir objetivo"} className="shrink-0 rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-purple-400">
+                    {isExpanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
                   </button>
-                  {goal.reservedAmountCents >= goal.targetAmountCents && <span className="inline-flex items-center gap-1.5 self-center text-xs font-medium text-emerald-300"><Check size={14} /> Meta alcançada</span>}
+                </div>
+                {!isExpanded && (
+                  <div className="mt-2">
+                    <div className="h-1 overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={`Progresso de ${goal.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+                      <div className="h-full rounded-full bg-purple-500 transition-all" style={{ width: `${progress}%` }} />
+                    </div>
+                  </div>
+                )}
+                <div id={detailsId} hidden={!isExpanded} className="mt-4 border-t border-zinc-800 pt-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-xs text-zinc-400">Meta: {formatMoney(goal.targetAmountCents / 100)}</p>
+                  </div>
+                  <div className="mt-3 flex items-end justify-between gap-3">
+                    <div>
+                      <span className="text-xs text-zinc-400">Reservado</span>
+                      <strong className="mt-1 block text-xl tabular-nums">{formatMoney(goal.reservedAmountCents / 100)}</strong>
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums text-purple-200">{progress.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>
+                  </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={`Progresso de ${goal.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+                    <div className="h-full rounded-full bg-purple-500 transition-all" style={{ width: `${progress}%` }} />
+                  </div>
+                  <p className="mt-3 text-xs text-zinc-400">
+                    {`Faltam ${formatMoney(remaining / 100)} · ${goal.estimatedMonthsAtCurrentPace ?? "—"} ${goal.estimatedMonthsAtCurrentPace === 1 ? "mês restante" : "meses restantes"}`}
+                  </p>
+                  {!goal.isConfirmedThisMonth && <label className="mt-3 block text-xs text-zinc-400">
+                    Valor para reservar neste mês
+                    <div className="mt-1 flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 px-3 focus-within:border-purple-400">
+                      <span className="text-sm text-zinc-500">R$</span>
+                      <input type="tel" inputMode="decimal" value={monthlyContributionInputs[goal.id] ?? "0,00"} onChange={(event) => setMonthlyContributionInputs((current) => ({ ...current, [goal.id]: formatCurrencyTyping(event.target.value) }))} disabled={!isReady || isSaving} className="w-full bg-transparent py-2 text-right tabular-nums text-white outline-none" aria-label={`Valor para reservar neste mês para ${goal.name}`} />
+                    </div>
+                  </label>}
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
+                    <button type="button" disabled={!isReady || isSaving} onClick={() => openEditGoal(goal)} className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50">Editar</button>
+                    <button type="button" disabled={!isReady || isSaving} onClick={() => setGoalToDelete(goal)} aria-label={`Excluir objetivo ${goal.name}`} title="Excluir objetivo" className="inline-flex items-center justify-center rounded-md border border-red-500/30 px-2.5 py-1.5 text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"><Trash2 size={15} aria-hidden="true" /></button>
+                    <button type="button" disabled={!isReady || isSaving || goal.isConfirmedThisMonth || !Number.isFinite(parseCurrency(monthlyContributionInputs[goal.id] ?? "")) || parseCurrency(monthlyContributionInputs[goal.id] ?? "") <= 0} onClick={() => void confirmContribution(goal)} className={`ml-auto inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${goal.isConfirmedThisMonth ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "bg-purple-600 text-white hover:bg-purple-500"}`}>
+                      {goal.isConfirmedThisMonth ? <><Check size={14} /> Efetivado neste mês · {formatMoney(goal.confirmedThisMonthCents / 100)}</> : <>Efetivar reserva · {formatMoney(Math.round((parseCurrency(monthlyContributionInputs[goal.id] ?? "0,00") || 0) * 100) / 100)}</>}
+                    </button>
+                    {goal.reservedAmountCents >= goal.targetAmountCents && <span className="inline-flex items-center gap-1.5 self-center text-xs font-medium text-emerald-300"><Check size={14} /> Meta alcançada</span>}
+                  </div>
                 </div>
               </article>
             );
@@ -282,7 +336,7 @@ export default function FinancialGoalsPanel({
               Nome do objetivo
               <input autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="Ex.: Comprar um carro" className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white outline-none focus:border-purple-400" disabled={isSaving} />
             </label>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-sm text-zinc-300">
                 Valor da meta
                 <div className="mt-1 flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 px-3 focus-within:border-purple-400">
@@ -296,6 +350,11 @@ export default function FinancialGoalsPanel({
                   <input type="text" inputMode="numeric" pattern="[0-9]*" value={durationMonths} onChange={(event) => setDurationMonths(event.target.value)} className="w-full bg-transparent py-2.5 text-right tabular-nums text-white outline-none" disabled={isSaving} />
                   <span className="text-sm text-zinc-500">meses</span>
                 </div>
+              </label>
+              <label className="block text-sm text-zinc-300">
+                Prioridade
+                <input type="text" inputMode="numeric" pattern="[0-9]*" value={priority} onChange={(event) => setPriority(event.target.value)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-right tabular-nums text-white outline-none focus:border-purple-400" disabled={isSaving} required aria-describedby="financial-goal-priority-hint" />
+                <span id="financial-goal-priority-hint" className="mt-1 block text-xs text-zinc-500">0 aparece primeiro; quanto menor, maior a prioridade.</span>
               </label>
             </div>
             <div className="rounded-lg border border-purple-400/20 bg-purple-400/5 px-3 py-2.5 text-sm text-zinc-300">

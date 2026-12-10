@@ -186,6 +186,7 @@ export async function getFinancialGoalsData(
     goals.push({
       id: goal.id,
       name: String(currentPlan.name || goal.name || "Objetivo"),
+      priority: Math.max(0, getInteger(currentPlan.priority)),
       targetAmountCents: planTargetCents,
       durationMonths: Math.max(0, getInteger(currentPlan.durationMonths) - monthDistance(String(currentPlan.effectiveMonth), selectedKey)),
       monthlyAmountCents,
@@ -219,6 +220,7 @@ export async function saveFinancialGoal(
 ) {
   const name = input.name.trim();
   if (!name) throw new Error("Informe o nome do objetivo.");
+  if (!Number.isSafeInteger(input.priority) || input.priority < 0) throw new Error("Informe uma prioridade inteira maior ou igual a zero.");
   if (!Number.isInteger(input.targetAmountCents) || input.targetAmountCents <= 0) throw new Error("O valor da meta deve ser maior que zero.");
   if (!Number.isInteger(input.durationMonths) || input.durationMonths < 1 || input.durationMonths > 600) throw new Error("Informe um prazo entre 1 e 600 meses.");
   await assertMonthExists(groupId, monthId, year, month, firestore);
@@ -257,6 +259,7 @@ export async function saveFinancialGoal(
     goalId: goalRef.id,
     effectiveMonth,
     name,
+    priority: input.priority,
     targetAmountCents: input.targetAmountCents,
     durationMonths: input.durationMonths,
     startingReservedCents,
@@ -423,6 +426,7 @@ export async function deleteFinancialGoal(
     goalId,
     effectiveMonth,
     name: String(currentPlan.name || goalSnapshot.data().name || "Objetivo"),
+    priority: Math.max(0, getInteger(currentPlan.priority)),
     targetAmountCents: getInteger(currentPlan.targetAmountCents ?? goalSnapshot.data().targetAmountCents),
     durationMonths: getInteger(currentPlan.durationMonths),
     startingReservedCents: getInteger(currentPlan.startingReservedCents),

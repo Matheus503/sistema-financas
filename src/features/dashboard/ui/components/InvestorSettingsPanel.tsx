@@ -39,6 +39,7 @@ type DraftTargets = Record<InvestmentCategoryId, string>;
 type CategoryDetailScope = "month" | "cumulative";
 type EditingMovement = { id: string; type: InvestorMovement["type"]; monthId: string; year: number; month: number } | null;
 type InvestmentFormSelection = InvestmentPurchaseCategory | "reserve_deposit" | "reserve_withdrawal";
+type AssetPurchaseGroup = { key: string; asset: string; totalQuantity: number; totalAmountCents: number; movements: InvestorMovement[] };
 
 const asDraftTargets = (targets: InvestmentTargets): DraftTargets => Object.fromEntries(
   Object.entries(targets).map(([id, value]) => [id, formatPercentValue(value)]),
@@ -54,6 +55,7 @@ const hasAtMostThreeDecimals = (value: number) => Math.abs(value * 1000 - Math.r
 const toCents = (value: number) => Math.round(value * 100);
 const formatCurrencyValue = (value: number) => Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatCurrencyValue3 = (value: number) => Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const formatQuantityValue = (value: number) => Number(value || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const formatPercentValue = (value: number) => Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 const formatCurrencyTyping = (value: string) => {
   const cents = Number(value.replace(/\D/g, ""));
@@ -119,6 +121,7 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
   const [selectedChartCategoryIds, setSelectedChartCategoryIds] = useState<string[]>([]);
   const [isContributionOpen, setIsContributionOpen] = useState(false);
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [expandedAssetGroups, setExpandedAssetGroups] = useState<Set<string>>(() => new Set());
   const [returnToCategory, setReturnToCategory] = useState<InvestmentCategoryId | null>(null);
 
   const [purchaseCategory, setPurchaseCategory] = useState<InvestmentFormSelection>("stocks");
@@ -233,6 +236,28 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
     : portfolioMovements.filter((movement) => isMovementInDetailScope(movement) && movement.type === "purchase" && movement.category === selectedCategory))
     .slice()
     .sort((a, b) => b.year - a.year || b.month - a.month);
+  const assetPurchaseGroups = (() => {
+    if (selectedCategory === "opportunities") return [];
+    const groups = new Map<string, AssetPurchaseGroup>();
+    for (const movement of categoryMovements) {
+      if (movement.type !== "purchase") continue;
+      const rawAsset = movement.asset?.trim() || "";
+      const asset = rawAsset ? rawAsset.toLocaleUpperCase("pt-BR") : "Ativo";
+      const key = `${movement.category || selectedCategory}:${asset === "Ativo" ? `sem-ativo-${movement.id}` : asset}`;
+      const group = groups.get(key) || {
+        key,
+        asset,
+        totalQuantity: 0,
+        totalAmountCents: 0,
+        movements: [],
+      };
+      group.totalQuantity += Number(movement.quantity) || 0;
+      group.totalAmountCents += movement.amountCents;
+      group.movements.push(movement);
+      groups.set(key, group);
+    }
+    return Array.from(groups.values()).sort((a, b) => a.asset.localeCompare(b.asset, "pt-BR"));
+  })();
   const accumulatedInvestments = cumulativeMovements.reduce<InvestmentTargets>((totals, movement) => {
     if (movement.type === "purchase" && movement.category) {
       totals[movement.category] = (totals[movement.category] || 0) + movement.amountCents;
@@ -242,6 +267,15 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
     }
     return totals;
   }, Object.fromEntries(categories.map((category) => [category.id, 0])) as InvestmentTargets);
+  const cumulativeInvestedCents = Object.entries(accumulatedInvestments).reduce(
+    (total, [categoryId, amountCents]) => categoryId === "opportunities" ? total : total + amountCents,
+    0,
+  );
+  const previousCalendarMonth = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+  const previousMonthInvestedCents = cumulativeMovements.reduce((total, movement) => {
+    if (movement.type !== "purchase" || movement.year !== previousCalendarMonth.year || movement.month !== previousCalendarMonth.month) return total;
+    return total + movement.amountCents;
+  }, 0);
   const chartCategories = categories.filter((category) => selectedCategoryIds.includes(category.id) || (accumulatedInvestments[category.id] || 0) > 0);
   const monthlyEvolution = (() => {
     const monthKeys = [...new Set(cumulativeMovements.map((movement) => `${movement.year}-${String(movement.month).padStart(2, "0")}`))].sort();
@@ -502,6 +536,16 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
   const closeCategoryDialog = () => {
     setIsCategoryDialogOpen(false);
     setSelectedCategory(null);
+    setExpandedAssetGroups(new Set());
+    setDeleteConfirmId("");
+  };
+
+  const openCategoryDialog = (categoryId: InvestmentCategoryId, scope: CategoryDetailScope) => {
+    setSelectedCategory(categoryId);
+    setCategoryDetailScope(scope);
+    setExpandedAssetGroups(new Set());
+    setDeleteConfirmId("");
+    setIsCategoryDialogOpen(true);
   };
 
   const handleDelete = async (movementId: string) => {
@@ -522,6 +566,23 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
       setIsSaving(false);
     }
   };
+
+  const renderMovementActions = (movement: InvestorMovement, label: string) => (
+    <div className="flex items-center gap-1">
+      {deleteConfirmId === movement.id ? (
+        <>
+          <span className="mr-1 text-xs text-red-200">Excluir?</span>
+          <button type="button" onClick={() => void handleDelete(movement.id)} disabled={isSaving} className="rounded-md bg-red-500/15 px-2 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/25">Sim</button>
+          <button type="button" onClick={() => setDeleteConfirmId("")} disabled={isSaving} className="rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800">Não</button>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={() => startEditing(movement)} disabled={isSaving} className="rounded-md p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white" aria-label={`Editar ${label}`} title="Editar"><Pencil size={15} /></button>
+          <button type="button" onClick={() => setDeleteConfirmId(movement.id)} disabled={isSaving} className="rounded-md p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir ${label}`} title="Excluir"><Trash2 size={15} /></button>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className={`category-scroll max-h-[calc(100dvh-12rem)] ${evolutionExpanded ? "min-h-[420px]" : "min-h-0"} overflow-y-auto overscroll-contain rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 pr-3 sm:p-8 sm:pr-6`}>
@@ -578,7 +639,7 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
               ? isReserveWithdrawal ? "Utilização da reserva" : actualStatus === "on_target" ? "Aporte conforme a sugestão" : actualStatus === "below" ? "Aporte parcial" : "Acima da sugestão"
               : `${row.currentPct.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% - ${portfolioTone.label}`;
             return (
-              <button key={row.id} type="button" aria-pressed={isSelected} aria-label={`${row.label}: ${cardValueLabel}`} onClick={() => { setSelectedCategory(row.id); setCategoryDetailScope("month"); setIsCategoryDialogOpen(true); }} className={`min-w-0 cursor-pointer rounded-xl border p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 hover:ring-1 hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-purple-400 sm:p-4 ${isSelected ? `ring-1 ring-purple-400/40 ${cardTone.border} ${cardTone.background}` : `${cardTone.border} ${cardTone.background}`}`}>
+              <button key={row.id} type="button" aria-pressed={isSelected} aria-label={`${row.label}: ${cardValueLabel}`} onClick={() => openCategoryDialog(row.id, "month")} className={`min-w-0 cursor-pointer rounded-xl border p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 hover:ring-1 hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-purple-400 sm:p-4 ${isSelected ? `ring-1 ring-purple-400/40 ${cardTone.border} ${cardTone.background}` : `${cardTone.border} ${cardTone.background}`}`}>
                 <span className="block truncate text-xs text-zinc-400">{row.label}</span>
                 <span className="mt-1 flex min-w-0 items-baseline gap-1.5 truncate text-base font-semibold tabular-nums text-white sm:text-lg">
                   <span className="truncate">{displaySummaryMoney(cardAmountCents)}</span>
@@ -608,19 +669,27 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
             {evolutionExpanded ? <ChevronUp size={20} aria-hidden="true" /> : <ChevronDown size={20} aria-hidden="true" />}
           </button>
         </div>
-        <div id="investor-evolution-cards" className={evolutionExpanded ? "grid grid-cols-2 gap-2 sm:grid-cols-4" : "hidden"}>
+        <div id="investor-evolution-cards" className={evolutionExpanded ? "grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-5" : "hidden"}>
           {categories.filter((category) => selectedCategoryIds.includes(category.id) || (accumulatedInvestments[category.id] || 0) > 0).map((category) => {
             const cumulativeTotal = Object.values(accumulatedInvestments).reduce((total, amount) => total + amount, 0);
             const cumulativePct = cumulativeTotal > 0 ? (accumulatedInvestments[category.id] || 0) / cumulativeTotal * 100 : 0;
             const difference = cumulativePct - (savedTargets[category.id] || 0);
             const tone = getAllocationTone(difference > DISTRIBUTION_TOLERANCE_PCT ? "above" : difference < -DISTRIBUTION_TOLERANCE_PCT ? "below" : "on_target");
-            return <button key={category.id} type="button" aria-pressed={isCategoryDialogOpen && selectedCategory === category.id && categoryDetailScope === "cumulative"} onClick={() => { setSelectedCategory(category.id); setCategoryDetailScope("cumulative"); setIsCategoryDialogOpen(true); }} className={`min-w-0 cursor-pointer rounded-xl border p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 hover:ring-1 hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-purple-400 sm:p-4 ${tone.border} ${tone.background}`}>
+            return <button key={category.id} type="button" aria-pressed={isCategoryDialogOpen && selectedCategory === category.id && categoryDetailScope === "cumulative"} onClick={() => openCategoryDialog(category.id, "cumulative")} className={`min-w-0 cursor-pointer rounded-xl border p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 hover:ring-1 hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-purple-400 sm:p-4 ${tone.border} ${tone.background}`}>
               <span className="block truncate text-xs text-zinc-400">{category.label}</span>
               <span className="mt-1 block truncate text-base font-semibold tabular-nums text-white sm:text-lg">{displaySummaryMoney(accumulatedInvestments[category.id] || 0)}</span>
               <span className={`mt-1 block truncate text-[11px] font-medium ${tone.text}`}>{cumulativePct.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% - {tone.label}</span>
               {category.id === "opportunities" && <span className="mt-1 block truncate text-[11px] text-zinc-500">Aportes menos utilizações desde o início</span>}
             </button>;
           })}
+          <div aria-label="Total investido" className="min-w-0 rounded-xl border border-purple-500/40 bg-purple-500/5 p-3 sm:p-4">
+            <span className="block truncate text-xs text-zinc-400">Total investido</span>
+            <span className="mt-1 block truncate text-base font-semibold tabular-nums text-white sm:text-lg">{displaySummaryMoney(cumulativeInvestedCents)}</span>
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-purple-500/15 pt-2">
+              <span className="truncate text-[11px] text-zinc-500">Mês anterior</span>
+              <span className="shrink-0 text-xs font-medium tabular-nums text-purple-200">{displaySummaryMoney(previousMonthInvestedCents)}</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -783,15 +852,11 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
                 ? <button type="button" onClick={() => { const category = selectedCategory; closeCategoryDialog(); startNewMovement(category); }} className="mt-3 text-sm font-semibold text-purple-300 hover:text-purple-200">Registrar nesta categoria</button>
                 : <p className="mt-3 text-xs text-zinc-500">Selecione esta categoria no planejamento mensal para registrar novos aportes.</p>}
             </div>
-          ) : (
+          ) : selectedCategory === "opportunities" ? (
             <div className="category-scroll max-h-[60dvh] space-y-2 overflow-y-auto overscroll-contain pr-2">
               {categoryMovements.map((movement) => {
-                const label = movement.type === "purchase"
-                  ? movement.asset || "Ativo"
-                  : movement.direction === "withdrawal" ? "Utilização da reserva" : "Aporte na reserva";
-                const detail = movement.type === "purchase"
-                  ? `${movement.quantity} un. × R$ ${formatCurrencyValue3(typeof movement.unitPriceMilli === "number" && Number.isInteger(movement.unitPriceMilli) ? movement.unitPriceMilli / 1000 : (movement.unitPriceCents || 0) / 100)}${(movement.additionalCostsCents || 0) > 0 ? ` · custos ${formatMoney((movement.additionalCostsCents || 0) / 100)}` : ""}`
-                  : movement.description || "Reserva de oportunidades";
+                const label = movement.direction === "withdrawal" ? "Utilização da reserva" : "Aporte na reserva";
+                const detail = movement.description || "Reserva de oportunidades";
 
                 return (
                   <article key={movement.id} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 sm:p-4">
@@ -800,23 +865,55 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
                         <h3 className="truncate text-sm font-semibold text-zinc-100">{label}</h3>
                         <p className="mt-1 truncate text-xs text-zinc-500">{String(movement.month).padStart(2, "0")}/{movement.year} · {detail}</p>
                       </div>
-                      <strong className={`text-sm tabular-nums ${movement.type === "reserve" && movement.direction === "withdrawal" ? "text-amber-200" : "text-white"}`}>
-                        {movement.type === "reserve" && movement.direction === "withdrawal" ? "− " : ""}{movement.type === "reserve" ? `R$ ${formatCurrencyValue3(typeof movement.amountMilli === "number" && Number.isInteger(movement.amountMilli) ? movement.amountMilli / 1000 : movement.amountCents / 100)}` : formatMoney(movement.amountCents / 100)}
+                      <strong className={`text-sm tabular-nums ${movement.direction === "withdrawal" ? "text-amber-200" : "text-white"}`}>
+                        {movement.direction === "withdrawal" ? "− " : ""}R$ {formatCurrencyValue3(typeof movement.amountMilli === "number" && Number.isInteger(movement.amountMilli) ? movement.amountMilli / 1000 : movement.amountCents / 100)}
                       </strong>
-                      <div className="flex items-center gap-1">
-                        {deleteConfirmId === movement.id ? (
-                          <>
-                            <span className="mr-1 text-xs text-red-200">Excluir?</span>
-                            <button type="button" onClick={() => void handleDelete(movement.id)} disabled={isSaving} className="rounded-md bg-red-500/15 px-2 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/25">Sim</button>
-                            <button type="button" onClick={() => setDeleteConfirmId("")} disabled={isSaving} className="rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800">Não</button>
-                          </>
-                        ) : (
-                          <>
-                            <button type="button" onClick={() => startEditing(movement)} disabled={isSaving} className="rounded-md p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white" aria-label={`Editar ${label}`} title="Editar"><Pencil size={15} /></button>
-                            <button type="button" onClick={() => setDeleteConfirmId(movement.id)} disabled={isSaving} className="rounded-md p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300" aria-label={`Excluir ${label}`} title="Excluir"><Trash2 size={15} /></button>
-                          </>
-                        )}
+                      {renderMovementActions(movement, label)}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="category-scroll max-h-[60dvh] space-y-2 overflow-y-auto overscroll-contain pr-2">
+              {assetPurchaseGroups.map((group) => {
+                const isExpanded = expandedAssetGroups.has(group.key);
+                const detailsId = `investor-asset-details-${encodeURIComponent(group.key)}`;
+                return (
+                  <article key={group.key} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 sm:p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-semibold text-zinc-100">{group.asset}</h3>
+                        <p className="mt-1 text-xs text-zinc-500">{formatQuantityValue(group.totalQuantity)} un. · {group.movements.length} {group.movements.length === 1 ? "compra" : "compras"}</p>
                       </div>
+                      <div className="shrink-0 text-right">
+                        <span className="block text-[10px] text-zinc-500">Total pago</span>
+                        <strong className="block text-sm tabular-nums text-white">{formatMoney(group.totalAmountCents / 100)}</strong>
+                      </div>
+                      <button type="button" onClick={() => setExpandedAssetGroups((current) => {
+                        const next = new Set(current);
+                        if (next.has(group.key)) next.delete(group.key);
+                        else next.add(group.key);
+                        return next;
+                      })} aria-expanded={isExpanded} aria-controls={detailsId} aria-label={isExpanded ? `Recolher ${group.asset}` : `Expandir ${group.asset}`} title={isExpanded ? "Recolher compras" : "Expandir compras"} className="shrink-0 rounded-lg p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-purple-400">
+                        {isExpanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+                      </button>
+                    </div>
+                    <div id={detailsId} hidden={!isExpanded} className="mt-3 space-y-2 border-t border-zinc-800 pt-3">
+                      {group.movements.map((movement) => {
+                        const detail = `${formatQuantityValue(Number(movement.quantity) || 0)} un. × R$ ${formatCurrencyValue3(typeof movement.unitPriceMilli === "number" && Number.isInteger(movement.unitPriceMilli) ? movement.unitPriceMilli / 1000 : (movement.unitPriceCents || 0) / 100)}${(movement.additionalCostsCents || 0) > 0 ? ` · custos ${formatMoney((movement.additionalCostsCents || 0) / 100)}` : ""}`;
+                        const monthLabel = `${String(movement.month).padStart(2, "0")}/${movement.year}`;
+                        return (
+                          <div key={movement.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-black/20 p-2.5 sm:gap-3 sm:p-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium text-zinc-200">{monthLabel}</p>
+                              <p className="mt-1 truncate text-xs text-zinc-500">{detail}</p>
+                            </div>
+                            <strong className="shrink-0 text-sm tabular-nums text-white">{formatMoney(movement.amountCents / 100)}</strong>
+                            {renderMovementActions(movement, `${group.asset} de ${monthLabel}`)}
+                          </div>
+                        );
+                      })}
                     </div>
                   </article>
                 );
