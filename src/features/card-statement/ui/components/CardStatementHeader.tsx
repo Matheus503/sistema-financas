@@ -1,9 +1,14 @@
 "use client";
 
 import AppHeader from "../../../../components/AppHeader";
+import MonthSelect from "../../../../components/MonthSelect";
+import type { FinanceMonth } from "../../../../domain/finance/month";
 
 type CardStatementHeaderProps = {
   total: number;
+  months: FinanceMonth[];
+  currentMonthIndex: number;
+  onSelectMonth: (index: number) => void;
   showValues: boolean;
   formatMoney: (value: number) => string;
   onToggleValues: () => void;
@@ -14,6 +19,9 @@ type CardStatementHeaderProps = {
 
 export default function CardStatementHeader({
   total,
+  months,
+  currentMonthIndex,
+  onSelectMonth,
   showValues,
   formatMoney,
   onToggleValues,
@@ -38,6 +46,17 @@ export default function CardStatementHeader({
           <button onClick={onBack} className="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-xl" type="button">
             Voltar
           </button>
+          {months.length > 0 && (
+            <div className="flex items-center rounded-full border border-zinc-800 bg-zinc-900 px-2 py-1">
+              <button type="button" aria-label="Mês anterior" disabled={currentMonthIndex <= 0} onClick={() => onSelectMonth(currentMonthIndex - 1)} className="rounded-full px-3 py-1 hover:bg-zinc-800 disabled:opacity-40">
+                ←
+              </button>
+              <MonthSelect months={months} currentIndex={currentMonthIndex} onSelect={onSelectMonth} />
+              <button type="button" aria-label="Próximo mês" disabled={currentMonthIndex < 0 || currentMonthIndex >= months.length - 1} onClick={() => onSelectMonth(currentMonthIndex + 1)} className="rounded-full px-3 py-1 hover:bg-zinc-800 disabled:opacity-40">
+                →
+              </button>
+            </div>
+          )}
         </div>
       </AppHeader>
 

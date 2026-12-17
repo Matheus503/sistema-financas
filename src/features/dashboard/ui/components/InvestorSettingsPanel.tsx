@@ -879,16 +879,28 @@ export default function InvestorSettingsPanel({ groupId, userId, monthId, year, 
               {assetPurchaseGroups.map((group) => {
                 const isExpanded = expandedAssetGroups.has(group.key);
                 const detailsId = `investor-asset-details-${encodeURIComponent(group.key)}`;
+                const averagePrice = group.totalQuantity > 0
+                  ? (group.totalAmountCents / 100 / group.totalQuantity).toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                    minimumFractionDigits: 3,
+                    maximumFractionDigits: 3,
+                  })
+                  : "—";
                 return (
                   <article key={group.key} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 sm:p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="min-w-16 flex-1">
                         <h3 className="truncate text-sm font-semibold text-zinc-100">{group.asset}</h3>
                         <p className="mt-1 text-xs text-zinc-500">{formatQuantityValue(group.totalQuantity)} un. · {group.movements.length} {group.movements.length === 1 ? "compra" : "compras"}</p>
                       </div>
                       <div className="shrink-0 text-right">
                         <span className="block text-[10px] text-zinc-500">Total pago</span>
                         <strong className="block text-sm tabular-nums text-white">{formatMoney(group.totalAmountCents / 100)}</strong>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span className="block text-[10px] text-zinc-500">Preço médio</span>
+                        <strong className="block text-sm tabular-nums text-white">{averagePrice}</strong>
                       </div>
                       <button type="button" onClick={() => setExpandedAssetGroups((current) => {
                         const next = new Set(current);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getCurrentWebUser, observeWebUser } from "../../auth/application/webSession";
@@ -19,6 +19,7 @@ import {
   type CardStatementTransaction as Transaction,
 } from "../application/cardStatementViewModel";
 import type { GroupMemberListItem } from "../../../domain/finance/groupMember";
+import type { FinanceMonth } from "../../../domain/finance/month";
 import CardStatementHeader from "./components/CardStatementHeader";
 import CardStatementFilters from "./components/CardStatementFilters";
 import CardStatementTransactions from "./components/CardStatementTransactions";
@@ -57,6 +58,8 @@ function ExtratoContent() {
   const requestedCreditCardId = searchParams.get("creditCardId");
 
   const [loading, setLoading] = useState(true);
+  const loadSequence = useRef(0);
+  const [months, setMonths] = useState<FinanceMonth[]>([]);
   const [showValues, setShowValues] = useState(true);
 
   const [currentUserId, setCurrentUserId] = useState("");
@@ -391,13 +394,16 @@ function ExtratoContent() {
       return;
     }
 
+    const sequence = ++loadSequence.current;
     setLoading(true);
 
     try {
       const profile = await ensureUserProfile(user);
-      setGroupId(profile.groupId);
       const result = await loadCardStatementMonth(profile.groupId, requestedMonthId);
+      if (sequence !== loadSequence.current) return;
+      setGroupId(profile.groupId);
       setGroupMembers(result.members);
+      setMonths(result.months);
 
       if (!result.month) {
         setAllItems([]);
@@ -416,7 +422,7 @@ function ExtratoContent() {
       setMonthTitle(label);
       setAllItems(result.items);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [requestedMonthId, router]);
 
@@ -795,6 +801,16 @@ function ExtratoContent() {
     <div className="min-h-screen bg-gradient-to-b from-black to-zinc-900 px-6 pb-6 text-white">
       <CardStatementHeader
         total={total}
+        months={months}
+        currentMonthIndex={months.findIndex((entry) => entry.id === activeMonthId)}
+        onSelectMonth={(index) => {
+          const target = months[index];
+          if (loading || !target || target.id === activeMonthId) return;
+          applyPeriodFilter(PERIOD_CURRENT_INVOICE);
+          const params = new URLSearchParams(searchParams.toString());
+          params.set("monthId", target.id);
+          router.push(`/extrato?${params.toString()}`, { scroll: false });
+        }}
         showValues={showValues}
         formatMoney={formatMoney}
         onToggleValues={() => setShowValues((previous) => !previous)}
@@ -802,7 +818,7 @@ function ExtratoContent() {
           setLaunchInitialValues(null);
           setShowLaunchModal(true);
         }}
-        onOpenFullStatement={() => router.push(`/extrato-total?monthId=${requestedMonthId}`)}
+        onOpenFullStatement={() => router.push(activeMonthId ? `/extrato-total?monthId=${encodeURIComponent(activeMonthId)}` : "/extrato-total")}
         onBack={() => router.push("/dashboard")}
       />
       <CardStatementFilters

@@ -15,6 +15,7 @@ import {
 
 type LoadedCardStatementMonth = {
   members: GroupMemberListItem[];
+  months: FinanceMonth[];
   month: FinanceMonth | null;
   monthLabel: string;
   accounts: FinanceAccount[];
@@ -24,6 +25,7 @@ type LoadedCardStatementMonth = {
 
 const emptyResult = (members: GroupMemberListItem[] = []): LoadedCardStatementMonth => ({
   members,
+  months: [],
   month: null,
   monthLabel: "Extrato de cartão",
   accounts: [],
@@ -55,6 +57,7 @@ export async function loadCardStatementMonth(
 
   return {
     members,
+    months,
     month,
     monthLabel,
     accounts,
