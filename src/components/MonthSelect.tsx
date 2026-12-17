@@ -11,6 +11,7 @@ const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set
 const fullMonthNames = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
 export default function MonthSelect({ months, currentIndex, onSelect }: Props) {
+  const newestFirst = [...months].sort((a, b) => b.year - a.year || b.month - a.month);
   return <SearchSelect
     compact
     value={months[currentIndex]?.id ?? ""}
@@ -18,7 +19,7 @@ export default function MonthSelect({ months, currentIndex, onSelect }: Props) {
     placeholder="Sem meses"
     searchPlaceholder="Buscar mês/ano"
     emptyMessage="Nenhum mês encontrado."
-    options={months.map(month => ({ value: month.id, label: monthNames[month.month - 1] + " " + month.year }))}
+    options={newestFirst.map(month => ({ value: month.id, label: monthNames[month.month - 1] + " " + month.year }))}
     onValueChange={value => { const index = months.findIndex(month => month.id === value); if (index >= 0) onSelect(index); }}
     filterOption={(option, search) => {
       const month = months.find(month => month.id === option.value);
