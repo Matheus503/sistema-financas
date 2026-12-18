@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import SearchSelect from "../../../../components/SearchSelect";
 import type { FinanceAccount } from "../../../../domain/finance/account";
 import type { GroupMemberListItem } from "../../../../domain/finance/groupMember";
+import { makeSavedEntriesUnique, type PixCsvEntry } from "../../application/pixImportEntries";
+export type { PixCsvEntry } from "../../application/pixImportEntries";
 import { getInvoiceMonth } from "../../../../domain/finance/installment";
 import type { FinanceTransaction } from "../../../../domain/finance/transaction";
 
@@ -15,6 +17,7 @@ type Props = {
   account: FinanceAccount | null;
   csvInvoiceCycle: PixCsvInvoiceCycle | null;
   isCsvModalOpen: boolean;
+  hideHistory?: boolean;
   pendingPixEntries: PixCsvEntry[];
   transactions: FinanceTransaction[];
   editingTransaction: FinanceTransaction | undefined;
@@ -42,21 +45,10 @@ type Props = {
   onSaveIgnoredCsvEntryIds: (ids: string[]) => Promise<void>;
 };
 
-export type PixCsvEntry = { id: string; date: string; description: string; amount: number; note: string };
-
 const belongsToInvoiceCycle = (entry: PixCsvEntry, cycle: PixCsvInvoiceCycle) => {
   const invoiceMonth = getInvoiceMonth(entry.date, cycle.closingDay);
   return invoiceMonth.year === cycle.year && invoiceMonth.month === cycle.month;
 };
-
-function makeSavedEntriesUnique(entries: PixCsvEntry[]) {
-  const seen = new Map<string, number>();
-  return entries.map((entry, index) => {
-    const count = seen.get(entry.id) || 0;
-    seen.set(entry.id, count + 1);
-    return count === 0 ? entry : { ...entry, id: `${entry.id}#${index + 1}` };
-  });
-}
 
 function normalizeText(value: string) {
   return String(value || "")
@@ -103,6 +95,7 @@ export default function DashboardPixDialogs({
   account,
   csvInvoiceCycle,
   isCsvModalOpen,
+  hideHistory,
   pendingPixEntries,
   transactions,
   editingTransaction,
@@ -324,7 +317,7 @@ export default function DashboardPixDialogs({
 
   return (
     <>
-      {account && (
+      {account && !hideHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-6">
           <section
             aria-labelledby="pix-history-title"

@@ -56,6 +56,8 @@ function ExtratoContent() {
   const searchParams = useSearchParams();
   const requestedMonthId = searchParams.get("monthId");
   const requestedCreditCardId = searchParams.get("creditCardId");
+  const shouldOpenReconciliation = searchParams.get("reconcile") === "1";
+  const openedReconciliation = useRef<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const loadSequence = useRef(0);
@@ -564,6 +566,16 @@ function ExtratoContent() {
     ];
   }, [allItems, monthTitle, reconciliationCreditCardId]);
 
+  useEffect(() => {
+    if (!shouldOpenReconciliation || loading || !activeMonthId || activeMonthId !== requestedMonthId
+      || !requestedCreditCardId || !creditCardAccounts.some((account) => account.id === requestedCreditCardId)) return;
+    const key = `${activeMonthId}:${requestedCreditCardId}`;
+    if (openedReconciliation.current === key) return;
+    openedReconciliation.current = key;
+    setFilterCreditCard(requestedCreditCardId);
+    setReconciliationMonthLabel(monthTitle);
+  }, [activeMonthId, creditCardAccounts, loading, monthTitle, requestedCreditCardId, requestedMonthId, shouldOpenReconciliation]);
+
   const activeReconciliationGroup = reconciliationMonthLabel
     ? reconciliationGroups.find(
         (group) => group.monthLabel === reconciliationMonthLabel,
@@ -809,6 +821,7 @@ function ExtratoContent() {
           applyPeriodFilter(PERIOD_CURRENT_INVOICE);
           const params = new URLSearchParams(searchParams.toString());
           params.set("monthId", target.id);
+          params.delete("reconcile");
           router.push(`/extrato?${params.toString()}`, { scroll: false });
         }}
         showValues={showValues}

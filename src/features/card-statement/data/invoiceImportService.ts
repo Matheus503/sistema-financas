@@ -1,4 +1,5 @@
-import { doc, getDoc, serverTimestamp, setDoc, type Firestore } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp, setDoc, type Firestore } from "firebase/firestore";
+import { getMemberImportRef } from "../../../lib/memberImportRef";
 import type { SavedInvoiceImport } from "../contracts";
 import type { NubankEntry } from "../../../lib/nubankCsvParser";
 
@@ -6,7 +7,9 @@ const getInvoiceImportRef = (
   monthId: string,
   creditCardId: string,
   firestore: Firestore,
-) => doc(firestore, "months", monthId, "invoiceImports", creditCardId);
+  memberId?: string,
+) => memberId ? getMemberImportRef(firestore, monthId, creditCardId, memberId)
+  : doc(firestore, "months", monthId, "invoiceImports", creditCardId);
 
 const normalizeKeyText = (value: string) =>
   String(value || "")
@@ -28,7 +31,7 @@ const getEntryBaseKey = (entry: NubankEntry) =>
     entry.installmentTotal || "",
   ].join("|");
 
-const applyReconciliationKeys = (entries: NubankEntry[]) => {
+export const applyReconciliationKeys = (entries: NubankEntry[]) => {
   const occurrences = new Map<string, number>();
 
   return entries.map((entry) => {
@@ -81,9 +84,13 @@ export const getSavedInvoiceImport = async (
   monthId: string,
   creditCardId: string,
   firestore: Firestore,
+  memberId?: string,
 ) => {
-  const snap = await getDoc(getInvoiceImportRef(monthId, creditCardId, firestore));
-
+  let snap = await getDoc(getInvoiceImportRef(monthId, creditCardId, firestore, memberId));
+  if (!snap.exists() && memberId) {
+    snap = await getDoc(getInvoiceImportRef(monthId, creditCardId, firestore));
+    if (snap.data()?.importedBy !== memberId) return null;
+  }
   if (!snap.exists()) return null;
 
   const data = snap.data() as SavedInvoiceImport;
@@ -119,7 +126,7 @@ export const saveInvoiceImport = async ({
 }) => {
   const existingImport =
     monthId && creditCardId
-      ? await getSavedInvoiceImport(monthId, creditCardId, firestore)
+      ? await getSavedInvoiceImport(monthId, creditCardId, firestore, importedBy)
       : null;
   const entriesWithKeys = applyReconciliationKeys(entries);
   const sanitizedEntries = entriesWithKeys.map(sanitizeEntry);
@@ -140,7 +147,7 @@ export const saveInvoiceImport = async ({
     totals: calculateTotals(sanitizedEntries),
   };
 
-  await setDoc(getInvoiceImportRef(monthId, creditCardId, firestore), payload);
+  await setDoc(getInvoiceImportRef(monthId, creditCardId, firestore, importedBy), payload);
 
   return {
     ...payload,
@@ -149,34 +156,40 @@ export const saveInvoiceImport = async ({
   };
 };
 
-export const updateIgnoredSystemEntryKeys = async (
+const updateIgnoredKeys = async (
   monthId: string,
   creditCardId: string,
-  ignoredSystemEntryKeys: string[],
+  field: "ignoredEntryKeys" | "ignoredSystemEntryKeys",
+  keys: string[],
   firestore: Firestore,
+  memberId?: string,
 ) => {
-  await setDoc(
-    getInvoiceImportRef(monthId, creditCardId, firestore),
-    {
-      ignoredSystemEntryKeys,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  const target = getInvoiceImportRef(monthId, creditCardId, firestore, memberId);
+  await runTransaction(firestore, async (transaction) => {
+    const current = await transaction.get(target);
+    const update = { [field]: keys, updatedAt: serverTimestamp() };
+    if (current.exists()) {
+      transaction.update(target, update);
+    } else if (memberId) {
+      const legacy = await transaction.get(getInvoiceImportRef(monthId, creditCardId, firestore));
+      const data = legacy.data();
+      if (data?.importedBy === memberId) transaction.set(target, { ...data, ...update });
+    }
+  });
 };
 
-export const updateIgnoredInvoiceEntryKeys = async (
+export const updateIgnoredSystemEntryKeys = (
   monthId: string,
   creditCardId: string,
-  ignoredEntryKeys: string[],
+  keys: string[],
   firestore: Firestore,
-) => {
-  await setDoc(
-    getInvoiceImportRef(monthId, creditCardId, firestore),
-    {
-      ignoredEntryKeys,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
-};
+  memberId?: string,
+) => updateIgnoredKeys(monthId, creditCardId, "ignoredSystemEntryKeys", keys, firestore, memberId);
+
+export const updateIgnoredInvoiceEntryKeys = (
+  monthId: string,
+  creditCardId: string,
+  keys: string[],
+  firestore: Firestore,
+  memberId?: string,
+) => updateIgnoredKeys(monthId, creditCardId, "ignoredEntryKeys", keys, firestore, memberId);

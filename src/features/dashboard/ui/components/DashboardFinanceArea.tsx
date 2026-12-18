@@ -1,11 +1,14 @@
 "use client";
 
+import type { PendingImports } from "../../../accounts/ui/usePendingImports";
+
 import AccountColumn from "../../../accounts/ui/AccountColumn";
 import PaymentSchedule from "../../../../components/PaymentSchedule";
 import type { FinanceAccount } from "../../../../domain/finance/account";
 
 type Props = {
   accounts: FinanceAccount[];
+  pendingImportIds: PendingImports;
   showPaymentSchedule: boolean;
   active: boolean;
   getAccountValue: (account: FinanceAccount) => number;
@@ -15,6 +18,7 @@ type Props = {
   onEdit: (account: FinanceAccount) => void;
   onEditDetails: (account: FinanceAccount) => void;
   onAdd: (type: string) => void;
+  onOpenPendingImport: (account: FinanceAccount) => void;
   onOpenStatement: (account: FinanceAccount) => void;
   onOpenPixHistory: (account: FinanceAccount) => void;
   onEditExpectedValue: (account: FinanceAccount) => void;
@@ -24,6 +28,7 @@ type Props = {
 
 export default function DashboardFinanceArea({
   accounts,
+  pendingImportIds,
   showPaymentSchedule,
   active,
   getAccountValue,
@@ -33,6 +38,7 @@ export default function DashboardFinanceArea({
   onEdit,
   onEditDetails,
   onAdd,
+  onOpenPendingImport,
   onOpenStatement,
   onOpenPixHistory,
   onEditExpectedValue,
@@ -62,6 +68,7 @@ export default function DashboardFinanceArea({
             title={title}
             type={type}
             accounts={accounts}
+            pendingImportIds={pendingImportIds}
             getAccountValue={getAccountValue}
             formatMoney={formatMoney}
             onDelete={onDelete}
@@ -69,6 +76,7 @@ export default function DashboardFinanceArea({
             onEdit={onEdit}
             onEditDetails={onEditDetails}
             onAdd={onAdd}
+            onOpenPendingImport={onOpenPendingImport}
             onOpenStatement={type === "VARIABLE" ? onOpenStatement : undefined}
             onOpenPixHistory={type === "VARIABLE" ? onOpenPixHistory : undefined}
             onEditExpectedValue={type === "VARIABLE" ? onEditExpectedValue : undefined}

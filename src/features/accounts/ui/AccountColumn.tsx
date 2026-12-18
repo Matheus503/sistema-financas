@@ -1,5 +1,8 @@
 "use client";
 
+import type { PendingImports } from "./usePendingImports";
+
+import PendingImportDot from "../../../components/PendingImportDot";
 import { useMemo } from "react";
 import {
   formatAccountNameWithDueDay,
@@ -14,6 +17,7 @@ type Props = {
   title: string;
   type: string;
   accounts: FinanceAccount[];
+  pendingImportIds?: PendingImports;
   getAccountValue: (acc: FinanceAccount) => number;
   formatMoney: (v: number) => string;
   onDelete: (acc: FinanceAccount) => void;
@@ -21,6 +25,7 @@ type Props = {
   onEdit: (acc: FinanceAccount) => void;
   onEditDetails: (acc: FinanceAccount) => void;
   onAdd: (type: string) => void;
+  onOpenPendingImport?: (acc: FinanceAccount) => void;
   onOpenStatement?: (acc: FinanceAccount) => void;
   onOpenPixHistory?: (acc: FinanceAccount) => void;
   onEditExpectedValue?: (acc: FinanceAccount) => void;
@@ -31,6 +36,7 @@ export default function AccountColumn({
   title,
   type,
   accounts,
+  pendingImportIds,
   getAccountValue,
   formatMoney,
   onDelete,
@@ -38,6 +44,7 @@ export default function AccountColumn({
   onEdit,
   onEditDetails,
   onAdd,
+  onOpenPendingImport,
   onOpenStatement,
   onOpenPixHistory,
   onEditExpectedValue,
@@ -108,7 +115,7 @@ export default function AccountColumn({
                 onClick={() => {
                   onToggle(acc);
                 }}
-                className={`flex justify-between items-center p-3 rounded-xl cursor-pointer transition border
+                className={`relative flex justify-between items-center p-3 rounded-xl cursor-pointer transition border
                   ${
                     acc.isPaid
                       ? "bg-green-500/18 border-l-4 border-l-green-400 border-green-400/25 hover:bg-green-500/24"
@@ -116,8 +123,9 @@ export default function AccountColumn({
                   }
                 `}
               >
+                <div className="flex min-w-0 items-center gap-1.5 pr-2">
                 <span
-                  className={`pr-2 ${
+                  className={`inline-flex min-w-0 items-center ${
                     !canEditDetails
                       ? "cursor-default"
                       : "cursor-pointer hover:underline"
@@ -128,8 +136,10 @@ export default function AccountColumn({
                     onEditDetails(acc);
                   }}
                 >
-                  {formatAccountNameWithDueDay(acc)}
+                  <span className="truncate">{formatAccountNameWithDueDay(acc)}</span>
                 </span>
+                {onOpenPendingImport && pendingImportIds?.has(acc.id) && <PendingImportDot onOpen={() => onOpenPendingImport(acc)} />}
+                </div>
 
                 <div
                   className="flex gap-2 items-center"

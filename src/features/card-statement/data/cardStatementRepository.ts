@@ -1,3 +1,4 @@
+import { getCurrentWebUser } from "../../auth/application/webSession";
 import { getAllMonths } from "../../months/data/monthService";
 import { getGroupMembers } from "../../members/data/userService";
 import { getAccountsByMonth } from "../../accounts/data/accountService";
@@ -39,11 +40,11 @@ export const cardStatementRepository = {
   anticipateInstallmentPurchase: anticipateInstallmentForWeb,
   cancelInstallmentPurchaseFromInstallment: cancelInstallmentForWeb,
   getSavedInvoiceImport: (monthId: string, creditCardId: string) =>
-    getSavedInvoiceImport(monthId, creditCardId, db),
+    getSavedInvoiceImport(monthId, creditCardId, db, getCurrentWebUser()?.uid),
   saveInvoiceImport: (data: Omit<Parameters<typeof saveInvoiceImport>[0], "firestore">) =>
     saveInvoiceImport({ ...data, firestore: db }),
   updateIgnoredInvoiceEntryKeys: (monthId: string, creditCardId: string, keys: string[]) =>
-    updateIgnoredInvoiceEntryKeys(monthId, creditCardId, keys, db),
+    updateIgnoredInvoiceEntryKeys(monthId, creditCardId, keys, db, getCurrentWebUser()?.uid),
   updateIgnoredSystemEntryKeys: (monthId: string, creditCardId: string, keys: string[]) =>
-    updateIgnoredSystemEntryKeys(monthId, creditCardId, keys, db),
+    updateIgnoredSystemEntryKeys(monthId, creditCardId, keys, db, getCurrentWebUser()?.uid),
 };

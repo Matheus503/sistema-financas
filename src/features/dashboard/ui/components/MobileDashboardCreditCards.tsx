@@ -1,5 +1,8 @@
 "use client";
 
+import type { PendingImports } from "../../../accounts/ui/usePendingImports";
+
+import PendingImportDot from "../../../../components/PendingImportDot";
 import type { FinanceAccount } from "../../../../domain/finance/account";
 import { Eye, EyeOff } from "lucide-react";
 import type { UIEvent } from "react";
@@ -14,24 +17,28 @@ export type MobileDashboardCreditCardSlide = {
 
 type MobileDashboardCreditCardsProps = {
   slides: MobileDashboardCreditCardSlide[];
+  pendingImportIds: PendingImports;
   carouselSlides: MobileDashboardCreditCardSlide[];
   activeSlideIndex: number;
   carouselRef: React.RefObject<HTMLDivElement | null>;
   showValues: boolean;
   renderValue: (value: number) => string;
   onToggleValues: () => void;
+  onOpenPendingImport: (account: FinanceAccount) => void;
   onSelectAccount: (account: FinanceAccount) => void;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
 };
 
 export default function MobileDashboardCreditCards({
   slides,
+  pendingImportIds,
   carouselSlides,
   activeSlideIndex,
   carouselRef,
   showValues,
   renderValue,
   onToggleValues,
+  onOpenPendingImport,
   onSelectAccount,
   onScroll,
 }: MobileDashboardCreditCardsProps) {
@@ -47,17 +54,18 @@ export default function MobileDashboardCreditCards({
         {carouselSlides.map((slide) => (
           <div
             key={slide.id}
-            className="min-w-full snap-center bg-purple-600 px-4 pb-2.5 pt-3.5 rounded-2xl"
+            className="relative min-w-full snap-center bg-purple-600 px-4 pb-2.5 pt-3.5 rounded-2xl"
           >
             <div className="flex justify-between items-start gap-3">
               <div className="min-w-0">
                 <p
-                  className="truncate text-sm opacity-90"
+                  className="flex items-center gap-1.5 text-sm opacity-90"
                   onClick={() => {
                     if (slide.account) onSelectAccount(slide.account);
                   }}
                 >
-                  {slide.label}
+                  <span className="truncate">{slide.label}</span>
+                  {slide.account && pendingImportIds.has(slide.account.id) && <PendingImportDot onOpen={() => { if (slide.account) onOpenPendingImport(slide.account); }} />}
                 </p>
                 {slide.detail && (
                   <p className="mt-1 truncate text-[11px] font-medium text-purple-100/70">

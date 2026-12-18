@@ -1,5 +1,8 @@
 "use client";
 
+import { usePendingImports } from "./usePendingImports";
+import PendingImportDot from "../../../components/PendingImportDot";
+
 import AppHeader from "../../../components/AppHeader";
 
 import SearchSelect from "../../../components/SearchSelect";
@@ -87,6 +90,7 @@ export default function MobileAccountTypePage({
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [members, setMembers] = useState<GroupMemberListItem[]>([]);
+  const pendingImportIds = usePendingImports(months.find((item) => item.id === monthId), accounts, user?.uid);
   const [showValues, setShowValues] = useValueVisibility();
   const [showCreate, setShowCreate] = useState(false);
   const [showLaunch, setShowLaunch] = useState(false);
@@ -968,13 +972,14 @@ export default function MobileAccountTypePage({
             <div
               key={account.id}
               onClick={() => handleTogglePaid(account)}
-              className={`rounded-xl border p-2.5 cursor-pointer ${
+              className={`relative rounded-xl border p-2.5 cursor-pointer ${
                 account.isPaid
                   ? "bg-green-500/15 border-l-4 border-l-green-400 border-green-400/25"
                   : "bg-red-500/15 border-l-4 border-l-red-400 border-red-400/25"
               }`}
             >
               <div className="flex items-center justify-between gap-3 text-sm font-medium">
+                <div className="flex min-w-0 items-center gap-1.5">
                 <button
                   onClick={(event) => {
                     event.stopPropagation();
@@ -988,10 +993,24 @@ export default function MobileAccountTypePage({
                     setDetailsAccount(account);
                   }}
                   type="button"
-                  className="min-w-0 text-left font-semibold"
+                  className="inline-flex min-w-0 items-center gap-1.5 text-left font-semibold"
                 >
-                  {formatAccountNameWithDueDay(account)}
+                  <span className="truncate">{formatAccountNameWithDueDay(account)}</span>
                 </button>
+                {monthId && pendingImportIds.has(account.id) && (
+                  <PendingImportDot onOpen={() => {
+                    const params = new URLSearchParams({ monthId });
+                    if (isPixAccount(account)) {
+                      params.set("reconcilePix", account.id);
+                      router.push(`/dashboard?${params}`);
+                    } else {
+                      params.set("creditCardId", account.id);
+                      params.set("reconcile", "1");
+                      router.push(`/extrato?${params}`);
+                    }
+                  }} />
+                )}
+                </div>
 
                 <div className="flex shrink-0 items-center gap-3">
                   <button

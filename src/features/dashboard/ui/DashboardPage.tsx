@@ -1,5 +1,7 @@
 "use client";
 
+import { usePendingImports } from "../../accounts/ui/usePendingImports";
+
 import { useValueVisibility } from "../../../hooks/useValueVisibility";
 import { calculateDashboardRealBalance } from "../../../domain/finance/accountBalance";
 
@@ -108,6 +110,7 @@ export default function DashboardPage() {
   const [expectedValue, setExpectedValue] = useState("");
   const [pixAccount, setPixAccount] = useState<FinanceAccount | null>(null);
   const [isPixCsvModalOpen, setIsPixCsvModalOpen] = useState(false);
+  const [pixCsvOpenedDirectly, setPixCsvOpenedDirectly] = useState(false);
   const [pendingPixEntries, setPendingPixEntries] = useState<PixCsvEntry[]>([]);
   const [pixEditingId, setPixEditingId] = useState<string | null>(null);
   const [pixEditValue, setPixEditValue] = useState("");
@@ -142,6 +145,22 @@ export default function DashboardPage() {
     getAccountValue,
     saldo,
   } = useDashboardFinance();
+  const pendingImportIds = usePendingImports(months.find((item) => item.id === monthId), accounts, user?.uid);
+
+
+  useEffect(() => {
+    if (!monthId) return;
+    const url = new URL(window.location.href);
+    const pixId = url.searchParams.get("reconcilePix");
+    if (!pixId || url.searchParams.get("monthId") !== monthId) return;
+    const account = accounts.find((item) => item.id === pixId && item.name.trim().toLowerCase() === "pix");
+    if (!account) return;
+    url.searchParams.delete("reconcilePix");
+    window.history.replaceState(window.history.state, "", url);
+    setPixAccount(account);
+    setPixCsvOpenedDirectly(true);
+    setIsPixCsvModalOpen(true);
+  }, [accounts, monthId]);
 
   const pixCsvInvoiceCycle = useMemo<PixCsvInvoiceCycle | null>(() => {
     const selectedMonth = months.find((month) => month.id === monthId);
@@ -330,7 +349,9 @@ export default function DashboardPage() {
   setMonths(all);
 
   if (all.length > 0) {
-    const lastIndex = all.length - 1;
+    const params = new URLSearchParams(window.location.search);
+    const requestedIndex = all.findIndex((entry) => entry.id === params.get("monthId"));
+    const lastIndex = requestedIndex < 0 ? all.length - 1 : requestedIndex;
     setCurrentIndex(lastIndex);
     setMonthId(all[lastIndex].id);
     await loadData(all[lastIndex].id);
@@ -877,7 +898,7 @@ export default function DashboardPage() {
   };
 
   const extratoHref = monthId ? `/extrato?monthId=${monthId}` : "/extrato";
-  const openCreditCardStatement = (acc: FinanceAccount) => {
+  const openCreditCardStatement = (acc: FinanceAccount, reconcile = false) => {
     const params = new URLSearchParams();
 
     if (monthId) {
@@ -885,6 +906,7 @@ export default function DashboardPage() {
     }
 
     params.set("creditCardId", acc.id);
+    if (reconcile) params.set("reconcile", "1");
 
     router.push(`/extrato?${params.toString()}`);
   };
@@ -967,6 +989,7 @@ export default function DashboardPage() {
       >
       <section className="w-1/3 shrink-0 pr-2" aria-label="Área financeira" aria-hidden={activeDashboardPage !== "finances"} inert={activeDashboardPage !== "finances"}>
       <DashboardFinanceArea
+        pendingImportIds={pendingImportIds}
         accounts={accounts}
         showPaymentSchedule={showPaymentSchedule}
         active={activeDashboardPage === "finances"}
@@ -978,6 +1001,15 @@ export default function DashboardPage() {
         onEditDetails={setDetailsAccount}
         onAdd={(type) => setCreateModal({ open: true, type })}
         onOpenStatement={openCreditCardStatement}
+        onOpenPendingImport={(account) => {
+          if (isCreditCardAccount(account)) {
+            openCreditCardStatement(account, true);
+          } else {
+            setPixAccount(account);
+            setPixCsvOpenedDirectly(true);
+            setIsPixCsvModalOpen(true);
+          }
+        }}
         onOpenPixHistory={setPixAccount}
         onEditExpectedValue={openExpectedEdit}
         onReorder={handleReorderAccounts}
@@ -1057,6 +1089,7 @@ export default function DashboardPage() {
         account={pixAccount}
         csvInvoiceCycle={pixCsvInvoiceCycle}
         isCsvModalOpen={isPixCsvModalOpen}
+        hideHistory={pixCsvOpenedDirectly && isPixCsvModalOpen}
         pendingPixEntries={pendingPixEntries}
         transactions={transactions}
         editingTransaction={pixEditingTransaction}
@@ -1067,7 +1100,11 @@ export default function DashboardPage() {
         formatMoney={formatMoney}
         onFilterChange={(value) => setPixLauncherFilter(value)}
         onCloseHistory={closePixHistory}
-        onCloseCsvModal={() => setIsPixCsvModalOpen(false)}
+        onCloseCsvModal={() => {
+          setIsPixCsvModalOpen(false);
+          if (pixCsvOpenedDirectly) setPixAccount(null);
+          setPixCsvOpenedDirectly(false);
+        }}
         onOpenCsvModal={() => setIsPixCsvModalOpen(true)}
         onPendingPixEntriesChange={setPendingPixEntries}
         onLoadSavedCsvImport={async () => {

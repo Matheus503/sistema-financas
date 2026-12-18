@@ -1,5 +1,7 @@
 "use client";
 
+import { usePendingImports } from "../../accounts/ui/usePendingImports";
+
 import { useValueVisibility } from "../../../hooks/useValueVisibility";
 
 import { useEffect, useRef, useState } from "react";
@@ -94,6 +96,7 @@ export default function MobileDashboard() {
 
   const [members, setMembers] =
     useState<GroupMemberListItem[]>([]);
+  const pendingImportIds = usePendingImports(months.find((item) => item.id === monthId), accounts, user?.uid);
 
   const [
     isLoadingMembers,
@@ -1027,6 +1030,7 @@ export default function MobileDashboard() {
         }}
       />
       <MobileDashboardCreditCards
+        pendingImportIds={pendingImportIds}
         slides={creditCardSlides}
         carouselSlides={creditCardCarouselSlides}
         activeSlideIndex={activeCreditCardSlideIndex}
@@ -1034,6 +1038,11 @@ export default function MobileDashboard() {
         showValues={showValues}
         renderValue={renderValue}
         onToggleValues={() => setShowValues((prev) => !prev)}
+        onOpenPendingImport={(account) => {
+          if (!monthId) return;
+          const params = new URLSearchParams({ monthId, creditCardId: account.id, reconcile: "1" });
+          router.push(`/extrato?${params}`);
+        }}
         onSelectAccount={setDetailsAccount}
         onScroll={handleCreditCardScroll}
       />

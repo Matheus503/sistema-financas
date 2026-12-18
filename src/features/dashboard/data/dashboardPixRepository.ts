@@ -1,10 +1,16 @@
 import { updateAccountValue } from "../../accounts/data/accountService";
 import { deleteTransaction, updateTransaction } from "../../transactions/data/transactionService";
 import { db } from "../../../lib/firestore";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 
-const pixImportRef = (monthId: string, accountId: string) =>
-  doc(db, "months", monthId, "invoiceImports", `pix_${accountId}`);
+import { getCurrentWebUser } from "../../auth/application/webSession";
+import { getMemberImportRef } from "../../../lib/memberImportRef";
+
+const pixImportRef = (monthId: string, accountId: string) => {
+  const memberId = getCurrentWebUser()?.uid;
+  if (!memberId) throw new Error("Sessão indisponível para importar Pix.");
+  return getMemberImportRef(db, monthId, `pix_${accountId}`, memberId);
+};
 
 export const dashboardPixRepository = {
   updateTransaction: (monthId: string, transactionId: string, data: Parameters<typeof updateTransaction>[2]) =>
